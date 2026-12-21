@@ -1,0 +1,24 @@
+import { db, type SettingsRecord } from './schema'
+
+export async function loadSetting<T>(id: string): Promise<T | undefined> {
+  const rec = await db.settings.get(id)
+  return rec && !rec.deletedAt ? (rec.value as T) : undefined
+}
+
+/** Writes a settings record and queues one coalesced sync op for it. */
+export async function saveSetting(id: string, value: unknown): Promise<void> {
+  const now = Date.now()
+  await db.transaction('rw', db.settings, db.syncQueue, async () => {
+    const prev = await db.settings.get(id)
+    const rec: SettingsRecord = {
+      id, value, createdAt: prev?.createdAt ?? now, updatedAt: now, version: (prev?.version ?? 0) + 1, dirty: 1,
+    }
+    await db.settings.put(rec)
+    await db.syncQueue.where('[table+recordId]').equals(['settings', id]).delete()
+    await db.syncQueue.add({ table: 'settings', recordId: id, op: 'put', createdAt: now })
+  })
+}
+
+export async function requestPersistentStorage(): Promise<void> {
+  try { await navigator.storage?.persist?.() } catch { /* best effort (iOS may evict otherwise) */ }
+}
