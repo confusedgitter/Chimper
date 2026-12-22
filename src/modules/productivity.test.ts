@@ -5,7 +5,7 @@ import { addDays, dateKey, parseKey, weekDays, weekStart } from '../lib/dates'
 import { streaks } from './habits/logic'
 import { isOverdue, occursOn, isDoneOn } from './planner/logic'
 import { elapsedMs } from './study/logic'
-import { addHabit, addTask, finishFocus, getActiveFocus, pauseFocus, removeTask, resumeFocus, setHabitDone, setTaskDone, startFocus } from '../db/productivityRepo'
+import { addHabit, editHabit, addTask, finishFocus, getActiveFocus, pauseFocus, removeTask, resumeFocus, setHabitDone, setTaskDone, startFocus } from '../db/productivityRepo'
 import { SYNCED_TABLES } from '../sync/engine'
 
 describe('local dates', () => {
@@ -98,5 +98,21 @@ describe('persistence and sync registration', () => {
     const [s] = await db.focus_sessions.toArray()
     expect(s.taskId).toBe(t.id); expect(s.durationSec).toBeGreaterThanOrEqual(1); expect(s.date).toBe(dateKey())
     expect((await db.tasks.get(t.id))!.status).toBe('completed')
+  })
+})
+
+describe('editing a habit schedule', () => {
+  it('keeps entries, start date and streak history', async () => {
+    const id = (await addHabit({ title: 'Read', schedule: 'weekdays', days: [1, 2] })) as unknown as string | { id: string }
+    const hid = typeof id === 'string' ? id : id.id
+    const before = await db.habits.get(hid)
+    await setHabitDone(hid, '2026-12-21', true)
+    await setHabitDone(hid, '2026-12-22', true)
+    await editHabit(hid, { days: [1, 2, 3] })
+    const after = await db.habits.get(hid)
+    expect(after?.days).toEqual([1, 2, 3])
+    expect(after?.startDate).toBe(before?.startDate)
+    expect(await db.habits.filter((h) => h.title === 'Read' && !h.deletedAt).count()).toBe(1)
+    expect((await db.habit_entries.where('habitId').equals(hid).toArray()).filter((e) => !e.deletedAt)).toHaveLength(2)
   })
 })

@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
-import { Archive, ArchiveRestore, Flame, Plus, Target, Trash2 } from 'lucide-react'
+import { useSearchParams } from 'react-router-dom'
+import { Archive, ArchiveRestore, Flame, Pencil, Plus, Target, Trash2 } from 'lucide-react'
 import { Button, Check, Field, Glass, PageHeader, Progress, Sheet, Tabs, fieldCls } from '../../design/ui'
 import type { GoalRecord, HabitRecord, Milestone } from '../../db/schema'
 import { addGoal, addHabit, archiveHabit, editGoal, editHabit, removeGoal, removeHabit, setHabitDone } from '../../db/productivityRepo'
@@ -15,7 +16,9 @@ const doneMap = (entries: { habitId: string; date: string }[]) => {
 }
 export function HabitsPage() {
   const features = useSettings((s) => s.settings.modules.habits.features)
-  const [tab, setTab] = useState<'habits' | 'goals'>('habits')
+  const [params, setParams] = useSearchParams()
+  const tab: 'habits' | 'goals' = params.get('tab') === 'goals' ? 'goals' : 'habits'
+  const setTab = (t: 'habits' | 'goals') => setParams(t === 'goals' ? { tab: 'goals' } : {}, { replace: true })
   return (
     <>
       <PageHeader title="Habits & Goals" subtitle="Small daily wins, steady progress" />
@@ -73,6 +76,9 @@ function HabitCard({ h, dates, today, history, showStreaks, onEdit }: { h: Habit
           <div className="truncate font-medium">{h.title}</div>
           <div className="text-xs text-ink-dim">{h.schedule === 'daily' ? 'Every day' : h.days.map((d) => WEEKDAY_SHORT[d]).join(' · ') || 'No days'}{!scheduled && ' · rest day'}</div>
         </button>
+        <button type="button" onClick={onEdit} aria-label={`Edit ${h.title}`} title="Edit habit"
+          className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-3 text-xs font-medium text-ink transition hover:bg-white/20 active:scale-95">
+          <Pencil size={14} /><span className="hidden sm:inline">Edit</span></button>
         {showStreaks && <div className="text-right text-xs text-ink-dim"><div className="flex items-center justify-end gap-1 text-base font-semibold text-ink"><Flame size={16} className="text-accent" />{s.current}</div>best {s.best}</div>}
       </div>
       {history && (
@@ -95,8 +101,8 @@ function HabitEditor({ habit, onClose }: { habit?: HabitRecord; onClose: () => v
   const [schedule, setSchedule] = useState<'daily' | 'weekdays'>(habit?.schedule ?? 'daily')
   const [days, setDays] = useState<number[]>(habit?.days ?? [1, 2, 3, 4, 5])
   const save = async () => {
-    if (!title.trim()) return
-    const b = { title: title.trim(), schedule, days: [...days].sort() }
+    if (!title.trim() || (schedule === 'weekdays' && days.length === 0)) return
+    const b = { title: title.trim(), schedule, days: [...days].sort((a, b) => a - b) }
     if (habit) await editHabit(habit.id, b); else await addHabit(b)
     onClose()
   }
@@ -113,6 +119,7 @@ function HabitEditor({ habit, onClose }: { habit?: HabitRecord; onClose: () => v
             ))}
           </div>
         )}
+        {schedule === 'weekdays' && <p className={`text-xs ${days.length ? 'text-ink-dim' : 'text-rose-300'}`} role="status">{days.length ? 'Tap days to turn them on or off. Past check-ins are kept.' : 'Select at least one day.'}</p>}
         <div className="flex gap-2 pt-2">
           {habit && <>
             <Button type="button" onClick={async () => { await archiveHabit(habit.id, true); onClose() }}><Archive size={16} />Archive</Button>
