@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
+import { ArrowRight } from 'lucide-react'
 import { Check, Progress } from '../design/ui'
 import { setHabitDone, setTaskDone } from '../db/productivityRepo'
 import { useActiveFocus, useGoals, useHabitEntries, useHabits, useSessions, useTasks } from '../stores/live'
@@ -10,7 +11,13 @@ import { elapsedMs, totalSec, weekTotals } from '../modules/study/logic'
 import { FocusControls } from '../modules/study/StudyPage'
 import { clock, useNow } from '../modules/study/useNow'
 
-const More = ({ to, children }: { to: string; children: ReactNode }) => <Link to={to} className="mt-auto pt-2 text-xs text-ink-faint hover:text-ink">{children}</Link>
+const More = ({ to, children }: { to: string; children: ReactNode }) => (
+  <div className="mt-auto pt-3">
+    <Link to={to} className="group flex min-h-11 w-full items-center justify-between gap-2 rounded-xl border border-white/15 bg-white/10 px-4 py-2.5 text-sm font-medium text-ink transition hover:border-accent/50 hover:bg-white/20 focus-visible:bg-white/20 active:scale-[0.98] active:bg-white/25">
+      {children}<ArrowRight size={16} className="shrink-0 text-accent transition group-hover:translate-x-0.5" aria-hidden />
+    </Link>
+  </div>
+)
 const Empty = ({ children }: { children: ReactNode }) => <p className="my-auto text-sm text-ink-faint">{children}</p>
 
 export function TodayTasks() {
@@ -75,7 +82,7 @@ export function GoalsWidget() {
   return <>
     <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto">{goals.length === 0 ? <Empty>No active goals.</Empty> : goals.map((g) => (
       <div key={g.id}><div className="mb-1 flex justify-between text-sm"><span className="truncate">{g.title}</span><span className="text-xs text-ink-dim">{Math.round(goalProgress(g) * 100)}%</span></div><Progress value={goalProgress(g)} /></div>))}</div>
-    <More to="/m/habits">Open goals</More></>
+    <More to="/m/habits?tab=goals">Open goals</More></>
 }
 export function FocusWidget() {
   const active = useActiveFocus(), sessions = useSessions()
