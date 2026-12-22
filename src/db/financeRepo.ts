@@ -2,7 +2,7 @@ import { db, type FinanceBudgetRecord, type FinanceSavingsContributionRecord, ty
 import { createRecord, deleteRecord, putRecord, updateRecord } from './records'
 import { isCategoryFor } from '../modules/finance/categories'
 import { dateKey } from '../lib/dates'
-import { budgetId, shiftMonth } from '../modules/finance/logic'
+import { budgetId, openingOf, shiftMonth } from '../modules/finance/logic'
 import { isValidPaise } from '../modules/finance/money'
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/
@@ -72,8 +72,11 @@ export async function addSavingsGoal(b: GoalInput) {
 export async function editSavingsGoal(id: string, patch: Partial<GoalInput>) {
   const prev = await db.finance_savings_goals.get(id)
   if (!prev || prev.deletedAt) return undefined
-  checkGoal({ ...prev, ...patch })
-  return updateRecord<FinanceSavingsGoalRecord>('finance_savings_goals', id, { ...patch, ...(patch.name !== undefined ? { name: patch.name.trim() } : {}), ...('targetDate' in patch ? { targetDate: patch.targetDate || undefined } : {}) })
+  // A goal still in the pre-v6 shape (`savedPaise`, no `openingPaise`) is normalised on every edit: the legacy amount becomes
+  // `openingPaise` (unless the patch sets it) and `savedPaise` is dropped, so it is never counted twice alongside contributions.
+  const openingPaise = patch.openingPaise ?? openingOf(prev)
+  checkGoal({ ...prev, ...patch, openingPaise })
+  return updateRecord<FinanceSavingsGoalRecord>('finance_savings_goals', id, { ...patch, openingPaise, ...({ savedPaise: undefined } as object), ...(patch.name !== undefined ? { name: patch.name.trim() } : {}), ...('targetDate' in patch ? { targetDate: patch.targetDate || undefined } : {}) })
 }
 /**
  * Record a contribution as a NEW append-only record (own id, goal id, integer paise, local date). Nothing shared is

@@ -4,7 +4,7 @@ import { db, type TaskRecord } from '../../db/schema'
 import { addSavingsGoal, addTransaction, contribute, copyBudgetsFromPreviousMonth, editSavingsGoal, editTransaction, removeBudget, removeContribution, removeSavingsGoal, removeTransaction, setBudget } from '../../db/financeRepo'
 import { SYNCED_TABLES } from '../../sync/engine'
 import { categoriesOf, isCategoryFor } from './categories'
-import { NEAR_LIMIT_PERCENT, budgetStatus, contributionsOf, filterTransactions, goalProgress, monthBudgets, monthTotals, shiftMonth, sortGoals, spentByCategory, totals } from './logic'
+import { NEAR_LIMIT_PERCENT, openingOf, budgetStatus, contributionsOf, filterTransactions, goalProgress, monthBudgets, monthTotals, shiftMonth, sortGoals, spentByCategory, totals } from './logic'
 import { formatPaise, paiseToInput, parseRupees } from './money'
 
 beforeEach(async () => { await db.delete(); await db.open() })
@@ -295,6 +295,30 @@ describe('v5 -> v6 upgrade (savings contributions)', () => {
     await db.close(); await db.open()
     expect((await db.finance_savings_goals.get('g1'))).toMatchObject({ openingPaise: 1234567, version: 4 })
     expect(goalProgress((await db.finance_savings_goals.get('g1'))!, await db.finance_savings_contributions.toArray()).saved).toBe(1234667)
+  })
+  it('editing a legacy v5-shaped goal normalises it to openingPaise without double-counting contributions', async () => {
+    // A legacy row as pulled from a not-yet-upgraded device: `savedPaise`, no `openingPaise`.
+    await db.finance_savings_goals.put({ id: 'lg', createdAt: 1, updatedAt: 1, version: 1, dirty: 0, rev: 1, name: 'Old', targetPaise: 100000, savedPaise: 40000 } as never)
+    const legacy = (await db.finance_savings_goals.get('lg'))!
+    await contribute('lg', 5000)
+    const cs = () => db.finance_savings_contributions.toArray()
+    expect(goalProgress(legacy, await cs()).saved).toBe(45000)
+    expect(openingOf(legacy)).toBe(40000) // what the edit form pre-fills (paiseToInput -> '400')
+    expect(paiseToInput(openingOf(legacy))).toBe('400')
+    // Edit like the form does: opening field submitted unchanged.
+    await editSavingsGoal('lg', { name: 'Old renamed', targetPaise: 100000, openingPaise: openingOf(legacy), targetDate: undefined })
+    const g = (await db.finance_savings_goals.get('lg'))! as unknown as Record<string, unknown>
+    expect(g).toMatchObject({ name: 'Old renamed', openingPaise: 40000, dirty: 1, version: 2, rev: 1 })
+    expect(g.savedPaise).toBeUndefined()
+    expect(goalProgress(g as never, await cs()).saved).toBe(45000) // not 85000 or 40000
+    // A partial edit of another legacy goal (no openingPaise in the patch) also normalises instead of throwing.
+    await db.finance_savings_goals.put({ id: 'lg2', createdAt: 1, updatedAt: 1, version: 1, dirty: 0, name: 'Two', targetPaise: 1000, savedPaise: 300 } as never)
+    await editSavingsGoal('lg2', { targetPaise: 2000 })
+    const g2 = (await db.finance_savings_goals.get('lg2'))! as unknown as Record<string, unknown>
+    expect(g2).toMatchObject({ openingPaise: 300, targetPaise: 2000 }); expect(g2.savedPaise).toBeUndefined()
+    // Editing the opening amount itself replaces it (contributions stay separate).
+    await editSavingsGoal('lg', { openingPaise: 10000 })
+    expect(goalProgress((await db.finance_savings_goals.get('lg'))!, await cs()).saved).toBe(15000)
   })
   it('a goal row pulled from a pre-v6 device (still carrying savedPaise) is read as its opening amount', () => {
     const legacy = { id: 'x', targetPaise: 1000, savedPaise: 400 } as never

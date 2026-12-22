@@ -68,7 +68,7 @@ export function monthBudgets(budgets: FinanceBudgetRecord[], txs: FinanceTransac
 export const contributionsOf = (cs: FinanceSavingsContributionRecord[], goalId: string) =>
   cs.filter((c) => !c.deletedAt && c.goalId === goalId).sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt)
 /** A goal row synced from a pre-v6 device may still carry the old mutable `savedPaise`; treat it as the opening amount. */
-const openingOf = (g: FinanceSavingsGoalRecord) => g.openingPaise ?? (g as { savedPaise?: number }).savedPaise ?? 0
+export const openingOf = (g: FinanceSavingsGoalRecord) => g.openingPaise ?? (g as { savedPaise?: number }).savedPaise ?? 0
 /** Saved total = opening amount + every live (non-deleted) contribution record. */
 export const savedPaise = (g: FinanceSavingsGoalRecord, cs: FinanceSavingsContributionRecord[]) =>
   openingOf(g) + cs.reduce((n, c) => (!c.deletedAt && c.goalId === g.id ? n + c.amountPaise : n), 0)

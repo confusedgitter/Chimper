@@ -8,7 +8,7 @@ import { useFinanceBudgets, useFinanceTransactions, useSavingsContributions, use
 import { useSettings } from '../../stores/settings'
 import { dateKey, fmtDate } from '../../lib/dates'
 import { CATEGORIES, categoriesOf, categoryLabel } from './categories'
-import { NEAR_LIMIT_PERCENT, contributionsOf, filterTransactions, goalProgress, monthBudgets, monthLabel, monthOf, monthTotals, shiftMonth, sortGoals, spentByCategory, type BudgetStatus, type TxFilter } from './logic'
+import { NEAR_LIMIT_PERCENT, contributionsOf, openingOf, filterTransactions, goalProgress, monthBudgets, monthLabel, monthOf, monthTotals, shiftMonth, sortGoals, spentByCategory, type BudgetStatus, type TxFilter } from './logic'
 import { formatPaise, paiseToInput, parseRupees } from './money'
 
 type Tab = 'transactions' | 'budgets' | 'savings'
@@ -250,7 +250,7 @@ function Savings() {
 function GoalEditor({ goal, onClose }: { goal?: FinanceSavingsGoalRecord; onClose: () => void }) {
   const [name, setName] = useState(goal?.name ?? '')
   const [target, setTarget] = useState(goal ? paiseToInput(goal.targetPaise) : '')
-  const [saved, setSaved] = useState(goal ? paiseToInput(goal.openingPaise) : '0')
+  const [saved, setSaved] = useState(goal ? paiseToInput(openingOf(goal)) : '0')
   const [targetDate, setTargetDate] = useState(goal?.targetDate ?? '')
   const [error, setError] = useState<string>()
   const save = async () => {
@@ -292,7 +292,7 @@ function ContributionSheet({ goal, saved, contribs, onClose }: { goal: FinanceSa
   return (
     <Sheet title={`Contribute · ${goal.name}`} onClose={onClose}>
       <form className="space-y-3" noValidate onSubmit={(e) => { e.preventDefault(); void save() }}>
-        <p className="text-xs text-ink-dim">Saved {formatPaise(saved)} of {formatPaise(goal.targetPaise)}{goal.openingPaise > 0 && ` (including ${formatPaise(goal.openingPaise)} already saved)`}.</p>
+        <p className="text-xs text-ink-dim">Saved {formatPaise(saved)} of {formatPaise(goal.targetPaise)}{openingOf(goal) > 0 && ` (including ${formatPaise(openingOf(goal))} already saved)`}.</p>
         <Field label="Amount (₹)"><input autoFocus inputMode="decimal" className={fieldCls} placeholder="0.00" value={amount} onChange={(e) => { setAmount(e.target.value); setError(undefined) }} /></Field>
         {error && <p role="alert" className="text-xs text-rose-300">{error}</p>}
         <div className="flex pt-1"><Button type="submit" variant="primary" className="ml-auto">Add contribution</Button></div>
