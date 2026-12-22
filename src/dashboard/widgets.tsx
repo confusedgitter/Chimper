@@ -1,0 +1,99 @@
+import type { ReactNode } from 'react'
+import { Link } from 'react-router-dom'
+import { Check, Progress } from '../design/ui'
+import { setHabitDone, setTaskDone } from '../db/productivityRepo'
+import { useActiveFocus, useGoals, useHabitEntries, useHabits, useSessions, useTasks } from '../stores/live'
+import { dateKey, fmtDate, fmtDuration, fmtTime, parseKey, WEEKDAY_SHORT } from '../lib/dates'
+import { daySummary, isDoneOn, isOverdue, isUpcoming, occursOn, sortTasks, topLevel } from '../modules/planner/logic'
+import { goalProgress, isScheduled, streaks } from '../modules/habits/logic'
+import { elapsedMs, totalSec, weekTotals } from '../modules/study/logic'
+import { FocusControls } from '../modules/study/StudyPage'
+import { clock, useNow } from '../modules/study/useNow'
+
+const More = ({ to, children }: { to: string; children: ReactNode }) => <Link to={to} className="mt-auto pt-2 text-xs text-ink-faint hover:text-ink">{children}</Link>
+const Empty = ({ children }: { children: ReactNode }) => <p className="my-auto text-sm text-ink-faint">{children}</p>
+
+export function TodayTasks() {
+  const tasks = useTasks()
+  const today = dateKey()
+  const list = sortTasks(topLevel(tasks).filter((t) => isOverdue(t, today) || (occursOn(t, today) && !isDoneOn(t, today))), 'time')
+  const s = daySummary(tasks, today)
+  return (
+    <>
+      <div className="mb-1 text-xs text-ink-dim">{s.done}/{s.total} done today{list.some((t) => isOverdue(t, today)) && ' · some overdue'}</div>
+      {s.total > 0 && <Progress value={s.done / s.total} className="mb-2" />}
+      <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto">
+        {list.length === 0 ? <Empty>{s.total ? 'All done for today 🎉' : 'Nothing planned today.'}</Empty> : list.map((t) => (
+          <div key={t.id} className="flex items-center gap-2.5 text-sm">
+            <Check done={false} onChange={() => void setTaskDone(t, true, today)} label={`Complete ${t.title}`} />
+            <span className="min-w-0 flex-1 truncate">{t.title}</span>
+            {isOverdue(t, today) ? <span className="text-xs text-rose-300">overdue</span> : t.dueTime && <span className="text-xs text-ink-dim">{fmtTime(t.dueTime)}</span>}
+          </div>))}
+      </div>
+      <More to="/m/planner">Open planner</More>
+    </>
+  )
+}
+export function Upcoming() {
+  const tasks = useTasks()
+  const today = dateKey()
+  const list = sortTasks(topLevel(tasks).filter((t) => isUpcoming(t, today) && t.dueDate), 'time').slice(0, 6)
+  return <>
+    <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto">{list.length === 0 ? <Empty>No upcoming deadlines.</Empty> : list.map((t) => (
+      <div key={t.id} className="flex justify-between gap-2 text-sm"><span className="truncate">{t.title}</span><span className="shrink-0 text-xs text-ink-dim">{fmtDate(t.dueDate!, today)}</span></div>))}</div>
+    <More to="/m/planner">Open planner</More></>
+}
+export function DailySummary() {
+  const tasks = useTasks(), habits = useHabits(), entries = useHabitEntries(), sessions = useSessions()
+  const today = dateKey()
+  const t = daySummary(tasks, today)
+  const due = habits.filter((h) => !h.archivedAt && isScheduled(h, today))
+  const hDone = due.filter((h) => entries.some((e) => e.habitId === h.id && e.date === today)).length
+  const total = t.total + due.length, done = t.done + hDone
+  return <>
+    <div className="flex items-end gap-6">
+      <div><div className="text-3xl font-semibold">{total ? Math.round((done / total) * 100) : 0}%</div><div className="text-xs text-ink-dim">of today complete</div></div>
+      <div className="text-sm text-ink-dim"><div>Tasks {t.done}/{t.total}</div><div>Habits {hDone}/{due.length}</div><div>Focus {fmtDuration(totalSec(sessions, today))}</div></div>
+    </div>
+    <Progress value={total ? done / total : 0} className="mt-3" />
+    <More to="/m/planner">Open planner</More></>
+}
+export function HabitsToday() {
+  const habits = useHabits(), entries = useHabitEntries()
+  const today = dateKey()
+  const list = habits.filter((h) => !h.archivedAt && isScheduled(h, today))
+  return <>
+    <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto">{list.length === 0 ? <Empty>No habits scheduled today.</Empty> : list.map((h) => {
+      const dates = new Set(entries.filter((e) => e.habitId === h.id).map((e) => e.date))
+      return <div key={h.id} className="flex items-center gap-2.5 text-sm">
+        <Check done={dates.has(today)} onChange={(v) => void setHabitDone(h.id, today, v)} label={`${h.title} today`} />
+        <span className="min-w-0 flex-1 truncate">{h.title}</span><span className="text-xs text-ink-dim">🔥 {streaks(h, dates, today).current}</span></div>
+    })}</div><More to="/m/habits">Open habits</More></>
+}
+export function GoalsWidget() {
+  const goals = useGoals().filter((g) => g.status === 'active').slice(0, 4)
+  return <>
+    <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto">{goals.length === 0 ? <Empty>No active goals.</Empty> : goals.map((g) => (
+      <div key={g.id}><div className="mb-1 flex justify-between text-sm"><span className="truncate">{g.title}</span><span className="text-xs text-ink-dim">{Math.round(goalProgress(g) * 100)}%</span></div><Progress value={goalProgress(g)} /></div>))}</div>
+    <More to="/m/habits">Open goals</More></>
+}
+export function FocusWidget() {
+  const active = useActiveFocus(), sessions = useSessions()
+  const now = useNow(!!active?.resumedAt)
+  return <>
+    <div className="mb-2 text-xs text-ink-dim">{active ? 'Session in progress' : `${fmtDuration(totalSec(sessions, dateKey()))} focused today`}</div>
+    <div className="flex flex-1 items-center justify-center overflow-y-auto">{active && <span className="sr-only">{clock(elapsedMs(active, now))}</span>}<div className="w-full"><FocusControls compact /></div></div>
+    <More to="/m/study">Open tracker</More></>
+}
+export function WeekFocus() {
+  const sessions = useSessions()
+  const today = dateKey()
+  const week = weekTotals(sessions, today), max = Math.max(1, ...week.map((d) => d.sec))
+  return <>
+    <div className="mb-2 text-2xl font-semibold">{fmtDuration(week.reduce((n, d) => n + d.sec, 0))}<span className="ml-2 text-xs font-normal text-ink-dim">this week</span></div>
+    <div className="flex min-h-0 flex-1 items-end gap-1.5">{week.map((d) => (
+      <div key={d.date} className="flex h-full flex-1 flex-col items-center justify-end gap-1"><div className="w-full rounded-t-md bg-gradient-to-t from-accent to-accent-2" style={{ height: d.sec ? `${Math.max(6, (d.sec / max) * 75)}%` : 2, opacity: d.date === today ? 1 : 0.6 }} />
+        <span className="text-[10px] text-ink-dim">{WEEKDAY_SHORT[parseKey(d.date).getDay()][0]}</span></div>))}</div>
+    <More to="/m/study">Open tracker</More></>
+}
+

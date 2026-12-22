@@ -26,12 +26,12 @@ export const MODULES: readonly ModuleDef[] = [
   {
     id: 'planner', name: 'Daily Planner', tagline: 'Tasks, calendar and time blocking', icon: CalendarCheck,
     features: [f('subtasks', 'Subtasks'), f('priorities', 'Priorities'), f('deadlines', 'Deadlines'), f('recurring', 'Recurring tasks'), f('calendar', 'Calendar'), f('timeBlocking', 'Time blocking', false)],
-    widgets: [w('today', "Today's tasks", 6, 4), w('upcoming', 'Upcoming deadlines', 3, 3)],
+    widgets: [w('today', "Today's tasks", 6, 4), w('upcoming', 'Upcoming deadlines', 3, 3), w('summary', 'Daily summary', 3, 2)],
   },
   {
     id: 'habits', name: 'Habits & Goals', tagline: 'Streaks, goals and milestones', icon: Flame,
     features: [f('streaks', 'Streaks'), f('history', 'Completion history'), f('goals', 'Goals'), f('milestones', 'Milestones')],
-    widgets: [w('streaks', 'Habit streaks', 3, 3), w('goals', 'Goal progress', 3, 3)],
+    widgets: [w('streaks', 'Habits today', 3, 3), w('goals', 'Goal progress', 3, 3)],
   },
   {
     id: 'fitness', name: 'Fitness & Health', tagline: 'Workouts, body and hydration', icon: Dumbbell,

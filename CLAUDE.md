@@ -20,3 +20,9 @@ Pink/plum glassmorphism Life OS. PWA, local-first. Concise replies; report compl
 
 ## Adding a module
 Add to `MODULES`, add tables in a new Dexie `version()`, add the table to `SYNCED_TABLES`, build screens under `src/modules/<id>/`, route in `App.tsx`.
+
+## Batch 3 data model
+- `src/db/records.ts` is the one write path for module tables (stamps sync fields, marks dirty, coalesces the queue op, soft-deletes). Domain actions live in `src/db/productivityRepo.ts`; UI reads via hooks in `src/stores/live.ts`.
+- Dates are local `YYYY-MM-DD` strings (`src/lib/dates.ts`); never use `toISOString()` for calendar days.
+- `tasks`: recurring tasks are ONE record (`recurrence` + per-date `doneDates`); subtasks use `parentId`; `context` (general/study/work/personal) links planner to study. `habit_entries` id is `${habitId}:${date}` (unchecking soft-deletes). `focus_sessions.taskId` references a task. Running timer is local-only in `meta.activeFocus`.
+- Dashboard widgets: `src/dashboard/widgets.tsx` + `widgetMap.ts` (key = registry widget key).
