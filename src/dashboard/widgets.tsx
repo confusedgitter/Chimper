@@ -3,12 +3,13 @@ import { Link } from 'react-router-dom'
 import { ArrowRight } from 'lucide-react'
 import { Check, Progress } from '../design/ui'
 import { setHabitDone, setTaskDone } from '../db/productivityRepo'
-import { useActiveFocus, useGoals, useHabitEntries, useHabits, useSessions, useTasks } from '../stores/live'
+import { useActiveFocus, useGoals, useMilestones, useProjects, useHabitEntries, useHabits, useSessions, useTasks } from '../stores/live'
 import { dateKey, fmtDate, fmtDuration, fmtTime, parseKey, WEEKDAY_SHORT } from '../lib/dates'
 import { daySummary, isDoneOn, isOverdue, isUpcoming, occursOn, sortTasks, topLevel } from '../modules/planner/logic'
 import { goalProgress, isScheduled, streaks } from '../modules/habits/logic'
 import { elapsedMs, totalSec, weekTotals } from '../modules/study/logic'
 import { FocusControls } from '../modules/study/StudyPage'
+import { filterProjects, isMilestoneOverdue, milestoneStats, nextMilestones, projectDeadline, projectProgress, projectTaskStats, sortProjects } from '../modules/projects/logic'
 import { clock, useNow } from '../modules/study/useNow'
 
 const More = ({ to, children }: { to: string; children: ReactNode }) => (
@@ -104,3 +105,36 @@ export function WeekFocus() {
     <More to="/m/study">Open tracker</More></>
 }
 
+
+export function ActiveProjects() {
+  const projects = useProjects(), milestones = useMilestones(), tasks = useTasks()
+  const today = dateKey()
+  const active = sortProjects(filterProjects(projects, 'active'))
+  const list = active.slice(0, 4)
+  return <>
+    <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto">{list.length === 0 ? <Empty>No active projects. Create one to get started.</Empty> : list.map((p) => {
+      const ms = milestoneStats(milestones.filter((m) => m.projectId === p.id), today)
+      const pr = projectProgress(ms, projectTaskStats(tasks, p.id))
+      const d = projectDeadline(p, today)
+      return <Link key={p.id} to={`/m/projects?project=${p.id}`} className="block rounded-xl px-1 py-0.5 hover:bg-white/8 focus-visible:bg-white/8">
+        <div className="mb-1 flex justify-between gap-2 text-sm"><span className="truncate">{p.name}</span><span className="shrink-0 text-xs text-ink-dim">{Math.round(pr * 100)}%</span></div>
+        <Progress value={pr} />
+        <div className="mt-1 flex justify-between text-xs text-ink-dim"><span>{ms.total ? `${ms.done}/${ms.total} milestones` : 'No milestones'}</span>
+          {p.targetDate && <span className={d.overdue ? 'text-rose-300' : ''}>{d.overdue ? 'overdue' : fmtDate(p.targetDate, today)}</span>}</div>
+      </Link>
+    })}</div>
+    {active.length > list.length && <div className="pt-1 text-xs text-ink-faint">+{active.length - list.length} more</div>}
+    <More to="/m/projects">Open projects</More></>
+}
+export function NextMilestones() {
+  const projects = useProjects(), milestones = useMilestones()
+  const today = dateKey()
+  const list = nextMilestones(projects, milestones, 5)
+  return <>
+    <div className="min-h-0 flex-1 space-y-1 overflow-y-auto">{list.length === 0 ? <Empty>No open milestones.</Empty> : list.map(({ milestone: m, project: p }) => (
+      <Link key={m.id} to={`/m/projects?project=${p.id}`} className="block rounded-xl px-1 py-1 text-sm hover:bg-white/8 focus-visible:bg-white/8">
+        <div className="flex justify-between gap-2"><span className="truncate">{m.title}</span>
+          <span className={`shrink-0 text-xs ${isMilestoneOverdue(m, today) ? 'text-rose-300' : 'text-ink-dim'}`}>{m.targetDate ? fmtDate(m.targetDate, today) : 'no date'}</span></div>
+        <div className="truncate text-xs text-ink-faint">{p.name}</div></Link>))}</div>
+    <More to="/m/projects">Open projects</More></>
+}

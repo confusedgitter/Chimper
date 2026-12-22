@@ -26,3 +26,6 @@ Add to `MODULES`, add tables in a new Dexie `version()`, add the table to `SYNCE
 - Dates are local `YYYY-MM-DD` strings (`src/lib/dates.ts`); never use `toISOString()` for calendar days.
 - `tasks`: recurring tasks are ONE record (`recurrence` + per-date `doneDates`); subtasks use `parentId`; `context` (general/study/work/personal) links planner to study. `habit_entries` id is `${habitId}:${date}` (unchecking soft-deletes). `focus_sessions.taskId` references a task. Running timer is local-only in `meta.activeFocus`.
 - Dashboard widgets: `src/dashboard/widgets.tsx` + `widgetMap.ts` (key = registry widget key).
+
+## Batch 4 data model (Projects)
+- `projects` (status planning/active/on_hold/completed/archived; archiving stores `statusBeforeArchive`, restore reads it) and `project_milestones` (`projectId`, `done`, `completedAt`). Milestones are soft-deleted; projects are never deleted. `tasks.projectId` links the planner (single source of tasks) to a project. Logic in `src/modules/projects/logic.ts`; deep links `/m/projects?project=<id>` and `/m/planner?project=<id|none>`.

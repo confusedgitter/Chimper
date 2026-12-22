@@ -30,6 +30,7 @@ export interface TaskRecord extends SyncFields {
   recurrence?: 'daily' | 'weekly' // recurring tasks are ONE record; completion is per date in doneDates
   doneDates?: string[]
   parentId?: string // subtask of another task
+  projectId?: string // optional link to a project (Projects & Milestones); the planner stays the single source of tasks
 }
 export interface HabitRecord extends SyncFields {
   title: string
@@ -65,6 +66,25 @@ export interface FocusSessionRecord extends SyncFields {
 /** Local-only running timer (stored in `meta`, not synced). */
 export interface ActiveFocus { kind: FocusKind; subject?: string; note?: string; taskId?: string; startedAt: number; accumulatedMs: number; resumedAt: number | null }
 
+export type ProjectStatus = 'planning' | 'active' | 'on_hold' | 'completed' | 'archived'
+export interface ProjectRecord extends SyncFields {
+  name: string
+  description?: string
+  startDate?: string // local YYYY-MM-DD
+  targetDate?: string // local YYYY-MM-DD
+  status: ProjectStatus
+  priority: Priority
+  statusBeforeArchive?: Exclude<ProjectStatus, 'archived'> // restored by "Restore"
+}
+export interface ProjectMilestoneRecord extends SyncFields {
+  projectId: string
+  title: string
+  description?: string
+  targetDate?: string // local YYYY-MM-DD
+  done: boolean
+  completedAt?: number
+}
+
 export interface MetaRecord { key: string; value: unknown }
 
 class ChimperDB extends Dexie {
@@ -77,6 +97,8 @@ class ChimperDB extends Dexie {
   habit_entries!: EntityTable<HabitEntryRecord, 'id'>
   goals!: EntityTable<GoalRecord, 'id'>
   focus_sessions!: EntityTable<FocusSessionRecord, 'id'>
+  projects!: EntityTable<ProjectRecord, 'id'>
+  project_milestones!: EntityTable<ProjectMilestoneRecord, 'id'>
 
   constructor() {
     super('chimper')
@@ -93,6 +115,12 @@ class ChimperDB extends Dexie {
       habit_entries: 'id, habitId, date, updatedAt, dirty',
       goals: 'id, status, updatedAt, dirty',
       focus_sessions: 'id, date, taskId, updatedAt, dirty',
+    })
+    // v4 (batch 4): projects + milestones; `tasks` gains a projectId index (existing rows are untouched).
+    this.version(4).stores({
+      tasks: 'id, dueDate, status, parentId, projectId, updatedAt, dirty',
+      projects: 'id, status, updatedAt, dirty',
+      project_milestones: 'id, projectId, targetDate, updatedAt, dirty',
     })
   }
 }
