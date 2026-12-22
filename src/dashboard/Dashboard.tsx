@@ -8,6 +8,7 @@ import { MODULE_MAP } from '../modules/registry'
 import { useSettings } from '../stores/settings'
 import { useIsMobile } from '../lib/useIsMobile'
 import { Button, Glass, PageHeader } from '../design/ui'
+import { hasWidget, widgetBody } from './widgetMap'
 import { GRID, mergeLayout, resolveLayout, visibleWidgets } from './layout'
 
 const greeting = (h: number) => (h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening')
@@ -60,9 +61,10 @@ export function Dashboard() {
                     <div className="mb-2 flex items-center gap-2 text-sm text-ink-dim">
                       <m.icon size={16} className="text-accent" /><span className="truncate">{def.title}</span>
                     </div>
-                    <Link to={`/m/${moduleId}`} className="mt-auto text-xs text-ink-faint hover:text-ink">
-                      <div className="mb-1 text-3xl font-semibold text-ink">—</div>{m.name} · coming soon
-                    </Link>
+                    {hasWidget(key) ? <div className={`flex min-h-0 flex-1 flex-col ${editing ? 'pointer-events-none' : ''}`}>{widgetBody(key)}</div> : (
+                      <Link to={`/m/${moduleId}`} className="mt-auto text-xs text-ink-faint hover:text-ink">
+                        <div className="mb-1 text-3xl font-semibold text-ink">—</div>{m.name} · coming soon
+                      </Link>)}
                     {editing && (
                       <button aria-label={`Hide ${def.title}`} onClick={() => setWidget(moduleId, def.id, false)}
                         className="absolute top-2 right-2 grid size-8 place-items-center rounded-full bg-black/30 text-ink-dim hover:text-ink">

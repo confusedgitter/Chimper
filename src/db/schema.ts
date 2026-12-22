@@ -16,6 +16,55 @@ export interface SettingsRecord extends SyncFields { value: unknown }
 export interface SyncOp { seq?: number; table: string; recordId: string; op: 'put' | 'delete'; createdAt: number }
 /** A local version that lost a conflict, kept so the user can restore it. */
 export interface ConflictRecord { id?: number; table: string; recordId: string; data: Record<string, unknown>; updatedAt: number; deletedAt?: number; at: number }
+export type TaskContext = 'general' | 'study' | 'work' | 'personal'
+export type Priority = 'low' | 'medium' | 'high'
+export interface TaskRecord extends SyncFields {
+  title: string
+  description?: string
+  dueDate?: string // local YYYY-MM-DD
+  dueTime?: string // local HH:MM
+  priority: Priority
+  status: 'pending' | 'completed'
+  completedAt?: number
+  context: TaskContext
+  recurrence?: 'daily' | 'weekly' // recurring tasks are ONE record; completion is per date in doneDates
+  doneDates?: string[]
+  parentId?: string // subtask of another task
+}
+export interface HabitRecord extends SyncFields {
+  title: string
+  schedule: 'daily' | 'weekdays'
+  days: number[] // 0=Sun..6=Sat, used when schedule === 'weekdays'
+  startDate: string // local YYYY-MM-DD; streaks are not counted before this
+  archivedAt?: number
+}
+/** One per habit per local date. Deterministic id `${habitId}:${date}`; unchecking soft-deletes it. */
+export interface HabitEntryRecord extends SyncFields { habitId: string; date: string }
+export interface Milestone { id: string; title: string; done: boolean }
+export interface GoalRecord extends SyncFields {
+  title: string
+  description?: string
+  deadline?: string // local YYYY-MM-DD
+  target?: number
+  unit?: string
+  current: number
+  milestones: Milestone[]
+  status: 'active' | 'completed' | 'archived'
+}
+export type FocusKind = 'study' | 'work' | 'personal'
+export interface FocusSessionRecord extends SyncFields {
+  kind: FocusKind
+  subject?: string
+  note?: string
+  taskId?: string // planner task this session worked on
+  date: string // local date the session started
+  startedAt: number
+  endedAt: number
+  durationSec: number // actual focused time (excludes pauses)
+}
+/** Local-only running timer (stored in `meta`, not synced). */
+export interface ActiveFocus { kind: FocusKind; subject?: string; note?: string; taskId?: string; startedAt: number; accumulatedMs: number; resumedAt: number | null }
+
 export interface MetaRecord { key: string; value: unknown }
 
 class ChimperDB extends Dexie {
@@ -23,6 +72,11 @@ class ChimperDB extends Dexie {
   syncQueue!: EntityTable<SyncOp, 'seq'>
   meta!: EntityTable<MetaRecord, 'key'>
   conflicts!: EntityTable<ConflictRecord, 'id'>
+  tasks!: EntityTable<TaskRecord, 'id'>
+  habits!: EntityTable<HabitRecord, 'id'>
+  habit_entries!: EntityTable<HabitEntryRecord, 'id'>
+  goals!: EntityTable<GoalRecord, 'id'>
+  focus_sessions!: EntityTable<FocusSessionRecord, 'id'>
 
   constructor() {
     super('chimper')
@@ -33,6 +87,13 @@ class ChimperDB extends Dexie {
       meta: 'key',
     })
     this.version(2).stores({ conflicts: '++id, [table+recordId], at' })
+    this.version(3).stores({
+      tasks: 'id, dueDate, status, parentId, updatedAt, dirty',
+      habits: 'id, updatedAt, dirty',
+      habit_entries: 'id, habitId, date, updatedAt, dirty',
+      goals: 'id, status, updatedAt, dirty',
+      focus_sessions: 'id, date, taskId, updatedAt, dirty',
+    })
   }
 }
 

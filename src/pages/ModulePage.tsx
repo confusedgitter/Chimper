@@ -1,13 +1,20 @@
 import { Link, useParams } from 'react-router-dom'
 import { MODULE_MAP, type ModuleId } from '../modules/registry'
 import { useSettings } from '../stores/settings'
+import { PlannerPage } from '../modules/planner/PlannerPage'
+import { HabitsPage } from '../modules/habits/HabitsPage'
+import { StudyPage } from '../modules/study/StudyPage'
 import { Button, Glass, PageHeader } from '../design/ui'
+
+const SCREENS: Partial<Record<ModuleId, () => React.JSX.Element>> = { planner: PlannerPage, habits: HabitsPage, study: StudyPage }
 
 export function ModulePage() {
   const { id } = useParams()
   const m = MODULE_MAP[id as ModuleId]
   const ms = useSettings((s) => s.settings.modules[id as ModuleId])
   if (!m) return <PageHeader title="Module not found" />
+  const Screen = ms.enabled ? SCREENS[m.id] : undefined
+  if (Screen) return <Screen />
   return (
     <>
       <PageHeader title={m.name} subtitle={m.tagline} />
