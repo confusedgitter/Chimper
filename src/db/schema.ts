@@ -85,6 +85,34 @@ export interface ProjectMilestoneRecord extends SyncFields {
   completedAt?: number
 }
 
+export type FinanceType = 'income' | 'expense'
+/** All money is stored as integer paise (INR). Convert at the input/display boundary only (`modules/finance/money.ts`). */
+export interface FinanceTransactionRecord extends SyncFields {
+  type: FinanceType
+  amountPaise: number // integer > 0
+  date: string // local YYYY-MM-DD
+  categoryId: string // built-in category id (`modules/finance/categories.ts`), valid for `type`
+  note?: string
+}
+/** One per (month, category) with a deterministic id `${month}:${categoryId | 'overall'}`, so edits never duplicate. */
+export interface FinanceBudgetRecord extends SyncFields {
+  month: string // YYYY-MM
+  categoryId?: string // undefined = overall monthly spending budget
+  amountPaise: number // integer > 0
+}
+export interface FinanceSavingsGoalRecord extends SyncFields {
+  name: string
+  targetPaise: number // integer > 0
+  openingPaise: number // integer >= 0: amount already saved when the goal was created/edited. Saved total = openingPaise + live contributions
+  targetDate?: string // local YYYY-MM-DD
+}
+/** Append-only: one record per contribution (never a shared running total), so concurrent additions on different devices all survive sync. */
+export interface FinanceSavingsContributionRecord extends SyncFields {
+  goalId: string
+  amountPaise: number // integer > 0
+  date: string // local YYYY-MM-DD
+}
+
 export interface MetaRecord { key: string; value: unknown }
 
 class ChimperDB extends Dexie {
@@ -99,6 +127,10 @@ class ChimperDB extends Dexie {
   focus_sessions!: EntityTable<FocusSessionRecord, 'id'>
   projects!: EntityTable<ProjectRecord, 'id'>
   project_milestones!: EntityTable<ProjectMilestoneRecord, 'id'>
+  finance_transactions!: EntityTable<FinanceTransactionRecord, 'id'>
+  finance_budgets!: EntityTable<FinanceBudgetRecord, 'id'>
+  finance_savings_goals!: EntityTable<FinanceSavingsGoalRecord, 'id'>
+  finance_savings_contributions!: EntityTable<FinanceSavingsContributionRecord, 'id'>
 
   constructor() {
     super('chimper')
@@ -121,6 +153,35 @@ class ChimperDB extends Dexie {
       tasks: 'id, dueDate, status, parentId, projectId, updatedAt, dirty',
       projects: 'id, status, updatedAt, dirty',
       project_milestones: 'id, projectId, targetDate, updatedAt, dirty',
+    })
+    // v5 (batch 5): personal finance. New tables only; existing tables are untouched.
+    this.version(5).stores({
+      finance_transactions: 'id, date, type, categoryId, updatedAt, dirty',
+      finance_budgets: 'id, month, updatedAt, dirty',
+      finance_savings_goals: 'id, updatedAt, dirty',
+    })
+    // v6 (batch 5): append-only savings contributions. v5 goals stored a mutable `savedPaise` total; it becomes the
+    // goal's `openingPaise` (copied once, field removed, so nothing is lost or counted twice) and the goal is re-queued
+    // for sync so other devices get the new shape. No rows are deleted or cleared.
+    this.version(6).stores({
+      finance_savings_contributions: 'id, goalId, date, updatedAt, dirty',
+    }).upgrade(async (tx) => {
+      const now = Date.now()
+      const goals = tx.table('finance_savings_goals'), queue = tx.table('syncQueue')
+      await goals.toCollection().modify((g: Record<string, unknown>) => {
+        if (g.openingPaise === undefined) {
+          const legacy = g.savedPaise
+          g.openingPaise = typeof legacy === 'number' && Number.isSafeInteger(legacy) && legacy >= 0 ? legacy : 0
+        }
+        delete g.savedPaise
+        g.version = ((g.version as number | undefined) ?? 0) + 1
+        g.updatedAt = now
+        g.dirty = 1
+      })
+      for (const id of await goals.toCollection().primaryKeys()) {
+        await queue.where('[table+recordId]').equals(['finance_savings_goals', id]).delete()
+        await queue.add({ table: 'finance_savings_goals', recordId: id, op: 'put', createdAt: now })
+      }
     })
   }
 }
