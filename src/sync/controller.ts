@@ -49,14 +49,15 @@ export function startSync(userId: string, email: string | undefined, hooks: Cont
   const online = () => schedule(0)
   const visible = () => { if (document.visibilityState === 'visible') schedule(0) }
   window.addEventListener('online', online)
-  window.addEventListener('offline', () => hooks.onStatus('offline'))
+  const offline = () => hooks.onStatus('offline')
+  window.addEventListener('offline', offline)
   document.addEventListener('visibilitychange', visible)
   const interval = setInterval(() => schedule(0), 60_000)
 
   return () => {
     stopped = true
     clearTimeout(timer); clearTimeout(retry); clearInterval(interval)
-    unsubLocal(); window.removeEventListener('online', online); document.removeEventListener('visibilitychange', visible)
+    unsubLocal(); window.removeEventListener('online', online); window.removeEventListener('offline', offline); document.removeEventListener('visibilitychange', visible)
     if (channel) void sb.removeChannel(channel)
   }
 }

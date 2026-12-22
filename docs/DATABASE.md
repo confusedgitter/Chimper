@@ -12,7 +12,7 @@ IndexedDB database `chimper` (Dexie). Every synced record has `SyncFields`: `id`
 Module data tables are added per module in new `version()` blocks.
 
 ## Sync (batch 2)
-Migration `supabase/migrations/0001_sync.sql` (idempotent; not yet applied to any project). Tables:
+Migration `supabase/migrations/0001_sync.sql` (idempotent; applied to the dedicated Chimper Supabase project on 2026-12-22). Tables:
 - `records(user_id, table_name, id, data jsonb, client_updated_at, deleted_at, rev, change_seq, device_id)`, PK `(user_id, table_name, id)`. One generic table mirrors every synced Dexie table; new modules need no migration, just an entry in `SYNCED_TABLES` (`src/sync/engine.ts`).
 - `record_conflicts`: losing versions, never dropped. `sync_state(user_id, last_seq)`: per-user change counter.
 
@@ -20,7 +20,7 @@ Migration `supabase/migrations/0001_sync.sql` (idempotent; not yet applied to an
 
 **Write semantics.** Client sends the `rev` it last saw. Identical content to the stored row (duplicate retry after a lost response) = `ok`, no new revision. Matching rev = `ok`. Mismatch and newer client time = `won` (previous server version saved). Mismatch and older = `lost` (client version saved, client adopts the server row). Deletes are tombstones and follow the same rules (a newer edit beats an older delete and vice versa).
 
-**Cursor.** `change_seq` comes from the per-user counter in `sync_state`; incrementing it row-locks the user until commit, so a user's writes are serialised and seq order equals commit order. A global sequence cannot give that (nextval order != commit order), and a `> cursor` pull could permanently skip a late-committing lower value. Aborted writes roll the counter back, so there are no gaps. The client advances `cursor` only after a page is applied; a failed pull resumes from the last applied page. Realtime only signals "pull now".
+**Cursor.** `change_seq` comes from the per-user counter in `sync_state`; incrementing it row-locks the user until commit, so a user's writes are serialised and seq order equals commit order. A global sequence cannot give that (nextval order != commit order), and a `> cursor` pull could permanently skip a late-committing lower value. The counter is monotonic and commit-ordered but may have gaps (duplicate retries and losing writes consume a value without changing a row); gaps are harmless. The client advances `cursor` only after a page is applied; a failed pull resumes from the last applied page. Realtime only signals "pull now".
 
 **Client flow.** Write -> Dexie + coalesced `syncQueue` op -> debounced push in order -> pull. Triggers: local change, `online`, tab focus, 60 s timer, Realtime; backoff retry offline/error. Edits made during an in-flight push stay dirty and re-queued. A pulled row older than an unpushed local edit is ignored (push resolves it); a newer one is adopted and the local version goes to `conflicts` (restorable in Settings).
 

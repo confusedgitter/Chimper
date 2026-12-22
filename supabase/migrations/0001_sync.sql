@@ -5,7 +5,8 @@
 -- Per-user change counter. Incrementing it takes a row lock held until commit, so one user's writes are
 -- serialised and change_seq order == commit order. A reader can therefore never see seq N+1 committed
 -- while seq N is still in flight, so a `change_seq > cursor` pull cannot permanently skip a change.
--- (A global sequence cannot give this: nextval order is not commit order.) Aborted writes roll the counter back: no gaps.
+-- (A global sequence cannot give this: nextval order is not commit order.) The counter can skip values (e.g. duplicate
+-- retries and losing writes consume one without changing a row); that is harmless: only monotonic, commit-ordered seq matters.
 create table if not exists public.sync_state (
   user_id  uuid primary key references auth.users(id) on delete cascade,
   last_seq bigint not null default 0
