@@ -4,7 +4,7 @@ Pink/plum glassmorphism Life OS. PWA, local-first. Concise replies; report compl
 
 ## Rules
 - Build in batches, foundation first. Never build all modules at once.
-- No Supabase credentials in the repo until the DB structure is agreed. Never put a service-role key in frontend code.
+- Supabase: only URL + anon key via `.env.local` (gitignored, see `.env.example`). Never commit keys or put a service-role key in frontend code.
 - Disabling a module never deletes data. "Reset module" resets settings only.
 - DB logic lives in `src/db` (no UI imports). UI reads state via `src/stores`.
 - Ask before major architecture changes. Strict TS, minimal dependencies.
@@ -16,5 +16,7 @@ Pink/plum glassmorphism Life OS. PWA, local-first. Concise replies; report compl
 - `src/dashboard`: RGL grid, 12 cols desktop / 2 cols mobile, layouts stored per device mode. Drag/resize only in Customise mode.
 - `src/design/ui.tsx`: Glass, Toggle, Button, PageHeader. Theme tokens and accent variables in `src/index.css`.
 
+- `src/sync`: engine (push queue/pull/conflicts, no UI), `remote.ts` transport, `controller.ts` triggers + Realtime. Stores: `auth`, `sync`. SQL in `supabase/migrations`.
+
 ## Adding a module
-Add to `MODULES`, add tables in a new Dexie `version()`, build screens under `src/modules/<id>/`, route in `App.tsx`.
+Add to `MODULES`, add tables in a new Dexie `version()`, add the table to `SYNCED_TABLES`, build screens under `src/modules/<id>/`, route in `App.tsx`.

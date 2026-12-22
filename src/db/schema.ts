@@ -9,16 +9,20 @@ export interface SyncFields {
   deletedAt?: number // soft delete
   version: number
   dirty: 0 | 1 // 1 = has local changes not yet pushed
+  rev?: number // last server revision seen (used for conflict detection)
 }
 
 export interface SettingsRecord extends SyncFields { value: unknown }
 export interface SyncOp { seq?: number; table: string; recordId: string; op: 'put' | 'delete'; createdAt: number }
+/** A local version that lost a conflict, kept so the user can restore it. */
+export interface ConflictRecord { id?: number; table: string; recordId: string; data: Record<string, unknown>; updatedAt: number; deletedAt?: number; at: number }
 export interface MetaRecord { key: string; value: unknown }
 
 class ChimperDB extends Dexie {
   settings!: EntityTable<SettingsRecord, 'id'>
   syncQueue!: EntityTable<SyncOp, 'seq'>
   meta!: EntityTable<MetaRecord, 'key'>
+  conflicts!: EntityTable<ConflictRecord, 'id'>
 
   constructor() {
     super('chimper')
@@ -28,6 +32,7 @@ class ChimperDB extends Dexie {
       syncQueue: '++seq, [table+recordId], createdAt',
       meta: 'key',
     })
+    this.version(2).stores({ conflicts: '++id, [table+recordId], at' })
   }
 }
 
