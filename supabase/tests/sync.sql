@@ -6,8 +6,8 @@ set role authenticated; set request.uid = :'u1';
 do $$ declare r jsonb; s1 bigint; s2 bigint; begin
   -- new, matching base, idempotent retry, simultaneous (stale base) newer/older
   r := public.push_record('settings','a','{"v":1}',100,null,null,'A'); assert r->>'status'='ok' and (r->'row'->>'rev')::int=1, 'new'; s1 := (r->'row'->>'change_seq')::bigint;
-  r := public.push_record('settings','a','{"v":2}',200,null,1,'A');    assert r->>'status'='ok' and (r->'row'->>'rev')::int=2, 'match';
-  r := public.push_record('settings','a','{"v":2}',200,null,1,'A');    assert r->>'status'='ok' and (r->'row'->>'rev')::int=2, 'duplicate retry must not bump rev'; assert (r->'row'->>'change_seq')::bigint > s1, 'seq advanced by real write'; s1 := (r->'row'->>'change_seq')::bigint;
+  r := public.push_record('settings','a','{"v":2}',200,null,1,'A');    assert r->>'status'='ok' and (r->'row'->>'rev')::int=2, 'match'; s1 := (r->'row'->>'change_seq')::bigint;
+  r := public.push_record('settings','a','{"v":2}',200,null,1,'A');    assert r->>'status'='ok' and (r->'row'->>'rev')::int=2, 'duplicate retry must not bump rev'; assert (r->'row'->>'change_seq')::bigint = s1, 'duplicate retry returns the same seq';
   r := public.push_record('settings','a','{"v":3}',300,null,1,'B');    assert r->>'status'='won' and (r->'row'->>'rev')::int=3, 'stale-but-newer wins'; s2 := (r->'row'->>'change_seq')::bigint; assert s2 > s1, 'seq strictly increases per accepted write';
   r := public.push_record('settings','a','{"v":4}',250,null,1,'C');    assert r->>'status'='lost' and r->'row'->'data'->>'v'='3' and (r->'row'->>'change_seq')::bigint = s2, 'stale-and-older loses; row (and its seq) unchanged';
   assert (select count(*) from public.record_conflicts) = 2, 'both losers preserved';
@@ -17,7 +17,7 @@ do $$ declare r jsonb; s1 bigint; s2 bigint; begin
   r := public.push_record('settings','d','{"v":9}',500,null,1,'A');    assert r->>'status'='won' and r->'row'->>'deleted_at' is null, 'newer edit beats stale delete';
   r := public.push_record('settings','d','{"v":9}',600,600,2,'B');     assert r->>'status'='won' or r->>'status'='ok', 'newer delete accepted';
   r := public.push_record('settings','d','{"v":7}',550,null,1,'A');    assert r->>'status'='lost' and r->'row'->>'deleted_at'='600', 'older edit loses to newer delete';
-  assert (select count(distinct change_seq) from public.records)=(select count(*) from public.records), 'change_seq unique per record';
+  assert (select count(*) from (select distinct user_id, change_seq from public.records) d)=(select count(*) from public.records), '(user_id, change_seq) unique';
   -- validation
   begin perform public.push_record('Bad Name','x','{}',1,null,null); raise exception 'bad table accepted'; exception when sqlstate '22023' then null; end;
   begin perform public.push_record('settings','x','[]',1,null,null);  raise exception 'array data accepted'; exception when sqlstate '22023' then null; end;
