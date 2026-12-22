@@ -1,13 +1,13 @@
 import { useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ChevronLeft, ChevronRight, Clock, ListChecks, Play, Plus, Repeat, Trash2 } from 'lucide-react'
 import { Button, Check, Field, Glass, PageHeader, Progress, Sheet, Tabs, fieldCls } from '../../design/ui'
 import type { Priority, TaskContext, TaskRecord } from '../../db/schema'
 import { addTask, editTask, removeTask, setTaskDone, startFocus } from '../../db/productivityRepo'
-import { useActiveFocus, useSessions, useTasks } from '../../stores/live'
+import { useActiveFocus, useProjects, useSessions, useTasks } from '../../stores/live'
 import { useSettings } from '../../stores/settings'
 import { addDays, dateKey, fmtDate, fmtDuration, fmtTime } from '../../lib/dates'
-import { daySummary, isDoneOn, isOverdue, isUpcoming, occursOn, sortTasks, subtasksOf, topLevel, type SortKey } from './logic'
+import { daySummary, matchesProject, isDoneOn, isOverdue, isUpcoming, occursOn, sortTasks, subtasksOf, topLevel, type SortKey } from './logic'
 import { taskSec } from '../study/logic'
 
 const PRIO_DOT: Record<Priority, string> = { high: 'bg-rose-400', medium: 'bg-amber-300', low: 'bg-sky-300' }
@@ -24,13 +24,19 @@ export function PlannerPage() {
   const [ctx, setCtx] = useState<TaskContext | 'all'>('all')
   const [prio, setPrio] = useState<Priority | 'all'>('all')
   const [sort, setSort] = useState<SortKey>('time')
+  const [params, setParams] = useSearchParams()
+  const projectsOn = useSettings((s) => s.settings.modules.projects.enabled)
+  const projects = useProjects()
+  const projectFilter = projectsOn ? params.get('project') ?? 'all' : 'all' // 'all' | 'none' | project id
+  const setProjectFilter = (v: string) => setParams(v === 'all' ? {} : { project: v }, { replace: true })
+  const filterProject = projects.find((p) => p.id === projectFilter)
   const [showDone, setShowDone] = useState(true)
   const [edit, setEdit] = useState<TaskRecord | 'new' | null>(null)
   const [quick, setQuick] = useState('')
   const today = dateKey()
 
-  const pass = (t: TaskRecord) => (ctx === 'all' || t.context === ctx) && (prio === 'all' || t.priority === prio)
-  const top = useMemo(() => topLevel(tasks).filter(pass), [tasks, ctx, prio]) // eslint-disable-line react-hooks/exhaustive-deps
+  const pass = (t: TaskRecord) => (ctx === 'all' || t.context === ctx) && (prio === 'all' || t.priority === prio) && matchesProject(t, projectFilter)
+  const top = useMemo(() => topLevel(tasks).filter(pass), [tasks, ctx, prio, projectFilter]) // eslint-disable-line react-hooks/exhaustive-deps
   const overdue = useMemo(() => sortTasks(top.filter((t) => isOverdue(t, today)), sort), [top, today, sort])
   const upcoming = useMemo(() => sortTasks(top.filter((t) => isUpcoming(t, today)), sort), [top, today, sort])
   const day = useMemo(() => sortTasks(top.filter((t) => occursOn(t, date)), sort).filter((t) => showDone || !isDoneOn(t, date)), [top, date, sort, showDone])
@@ -41,7 +47,7 @@ export function PlannerPage() {
     const title = quick.trim()
     if (!title) return
     setQuick('')
-    await addTask({ title, dueDate: view === 'day' && features.deadlines ? date : undefined })
+    await addTask({ title, dueDate: view === 'day' && features.deadlines ? date : undefined, projectId: filterProject?.id })
   }
 
   return (
@@ -71,6 +77,11 @@ export function PlannerPage() {
         {features.priorities && <select aria-label="Filter by priority" className={fieldCls + ' w-auto'} value={prio} onChange={(e) => setPrio(e.target.value as Priority | 'all')}>
           <option value="all">Any priority</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option>
         </select>}
+        {projectsOn && <select aria-label="Filter by project" className={fieldCls + ' w-auto'} value={projectFilter} onChange={(e) => setProjectFilter(e.target.value)}>
+          <option value="all">All projects</option><option value="none">No project</option>
+          {projectFilter !== 'all' && projectFilter !== 'none' && !filterProject && <option value={projectFilter}>Unknown project</option>}
+          {projects.filter((p) => p.status !== 'archived' || p.id === projectFilter).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </select>}
         <select aria-label="Sort" className={fieldCls + ' w-auto'} value={sort} onChange={(e) => setSort(e.target.value as SortKey)}>
           <option value="time">Sort: time</option><option value="priority">Sort: priority</option><option value="created">Sort: newest</option>
         </select>
@@ -94,7 +105,7 @@ export function PlannerPage() {
       {view === 'upcoming' && <Section title="Upcoming">{upcoming.length ? upcoming.map((t) => <TaskRow key={t.id} t={t} all={tasks} date={t.dueDate ?? today} today={today} showDate onEdit={setEdit} />) : <Empty text="No upcoming tasks." />}</Section>}
       {view === 'overdue' && <Section title="Overdue" tone="text-rose-300">{overdue.length ? overdue.map((t) => <TaskRow key={t.id} t={t} all={tasks} date={t.dueDate!} today={today} showDate onEdit={setEdit} onReschedule />) : <Empty text="Nothing overdue. Nice." />}</Section>}
 
-      {edit && <TaskEditor task={edit === 'new' ? undefined : edit} defaultDate={view === 'day' ? date : undefined} onClose={() => setEdit(null)} />}
+      {edit && <TaskEditor task={edit === 'new' ? undefined : edit} defaultDate={view === 'day' ? date : undefined} defaultProject={filterProject?.id} onClose={() => setEdit(null)} />}
     </>
   )
 }
@@ -115,6 +126,7 @@ function TaskRow({ t, all, date, today, showDate, onEdit, onReschedule }: {
   const done = isDoneOn(t, date)
   const subs = f.subtasks ? subtasksOf(all, t.id) : []
   const focusSec = taskSec(sessions, t.id)
+  const proj = useProjects().find((p) => p.id === t.projectId)
   return (
     <div className="py-2.5">
       <div className="flex items-start gap-3">
@@ -125,6 +137,7 @@ function TaskRow({ t, all, date, today, showDate, onEdit, onReschedule }: {
             {f.priorities && <span className="flex items-center gap-1"><i className={`size-2 rounded-full ${PRIO_DOT[t.priority]}`} />{cap(t.priority)}</span>}
             {showDate && t.dueDate && <span className={isOverdue(t, today) ? 'text-rose-300' : ''}>{fmtDate(t.dueDate, today)}</span>}
             {t.dueTime && <span className="flex items-center gap-1"><Clock size={11} />{fmtTime(t.dueTime)}</span>}
+            {proj && <span className="rounded-full bg-accent/20 px-2">{proj.name}</span>}
             {t.context !== 'general' && <span className="rounded-full bg-white/10 px-2">{cap(t.context)}</span>}
             {t.recurrence && <span className="flex items-center gap-1"><Repeat size={11} />{t.recurrence === 'daily' ? 'Daily' : 'Weekly'}</span>}
             {subs.length > 0 && <span className="flex items-center gap-1"><ListChecks size={11} />{subs.filter((s) => s.status === 'completed').length}/{subs.length}</span>}
@@ -153,7 +166,7 @@ function TaskRow({ t, all, date, today, showDate, onEdit, onReschedule }: {
   )
 }
 
-function TaskEditor({ task, defaultDate, onClose }: { task?: TaskRecord; defaultDate?: string; onClose: () => void }) {
+function TaskEditor({ task, defaultDate, defaultProject, onClose }: { task?: TaskRecord; defaultDate?: string; defaultProject?: string; onClose: () => void }) {
   const f = useSettings((s) => s.settings.modules.planner.features)
   const tasks = useTasks()
   const [title, setTitle] = useState(task?.title ?? '')
@@ -163,6 +176,9 @@ function TaskEditor({ task, defaultDate, onClose }: { task?: TaskRecord; default
   const [priority, setPriority] = useState<Priority>(task?.priority ?? 'medium')
   const [context, setContext] = useState<TaskContext>(task?.context ?? 'general')
   const [recurrence, setRecurrence] = useState<'' | 'daily' | 'weekly'>(task?.recurrence ?? '')
+  const [projectId, setProjectId] = useState(task ? task.projectId ?? '' : defaultProject ?? '')
+  const projectsOn = useSettings((s) => s.settings.modules.projects.enabled)
+  const projects = useProjects()
   const [sub, setSub] = useState('')
   const subs = task ? subtasksOf(tasks, task.id) : []
 
@@ -170,6 +186,8 @@ function TaskEditor({ task, defaultDate, onClose }: { task?: TaskRecord; default
     if (!title.trim()) return
     const body = { title: title.trim(), description: description.trim() || undefined, dueDate: dueDate || undefined, dueTime: dueDate && dueTime ? dueTime : undefined,
       priority, context, recurrence: recurrence || undefined }
+    // Only touch projectId while the Projects module is on, so disabling it never unlinks tasks.
+    if (projectsOn || task?.projectId === undefined) Object.assign(body, { projectId: projectId || undefined })
     if (task) await editTask(task.id, body); else await addTask(body)
     onClose()
   }
@@ -186,6 +204,10 @@ function TaskEditor({ task, defaultDate, onClose }: { task?: TaskRecord; default
           {f.priorities && <Field label="Priority"><select className={fieldCls} value={priority} onChange={(e) => setPriority(e.target.value as Priority)}><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></Field>}
           <Field label="Context"><select className={fieldCls} value={context} onChange={(e) => setContext(e.target.value as TaskContext)}>{CONTEXTS.map((c) => <option key={c} value={c}>{cap(c)}</option>)}</select></Field>
         </div>
+        {projectsOn && <Field label="Project"><select className={fieldCls} value={projectId} onChange={(e) => setProjectId(e.target.value)}>
+          <option value="">No project</option>
+          {projects.filter((p) => p.status !== 'archived' || p.id === projectId).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </select></Field>}
         {f.recurring && <Field label="Repeats"><select className={fieldCls} value={recurrence} onChange={(e) => setRecurrence(e.target.value as '' | 'daily' | 'weekly')} disabled={!dueDate}>
           <option value="">Does not repeat</option><option value="daily">Every day</option><option value="weekly">Every week (same weekday)</option></select></Field>}
         {f.subtasks && task && (

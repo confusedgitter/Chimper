@@ -3,10 +3,11 @@ import { MODULE_MAP, type ModuleId } from '../modules/registry'
 import { useSettings } from '../stores/settings'
 import { PlannerPage } from '../modules/planner/PlannerPage'
 import { HabitsPage } from '../modules/habits/HabitsPage'
+import { ProjectsPage } from '../modules/projects/ProjectsPage'
 import { StudyPage } from '../modules/study/StudyPage'
 import { Button, Glass, PageHeader } from '../design/ui'
 
-const SCREENS: Partial<Record<ModuleId, () => React.JSX.Element>> = { planner: PlannerPage, habits: HabitsPage, study: StudyPage }
+const SCREENS: Partial<Record<ModuleId, () => React.JSX.Element>> = { planner: PlannerPage, habits: HabitsPage, study: StudyPage, projects: ProjectsPage }
 
 export function ModulePage() {
   const { id } = useParams()

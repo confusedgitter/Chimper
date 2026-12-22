@@ -11,6 +11,8 @@ IndexedDB database `chimper` (Dexie). Every synced record has `SyncFields`: `id`
 
 Module data tables are added per module in new `version()` blocks.
 
+**v4 (batch 4).** `projects` (`id, status, updatedAt, dirty`; name, description, startDate, targetDate, status, priority, statusBeforeArchive), `project_milestones` (`id, projectId, targetDate, updatedAt, dirty`; title, description, targetDate, done, completedAt). `tasks` gains optional `projectId` (indexed). Both new tables sync through the generic `records` table.
+
 ## Sync (batch 2)
 Migration `supabase/migrations/0001_sync.sql` (idempotent; applied to the dedicated Chimper Supabase project on 2026-12-22). Tables:
 - `records(user_id, table_name, id, data jsonb, client_updated_at, deleted_at, rev, change_seq, device_id)`, PK `(user_id, table_name, id)`. One generic table mirrors every synced Dexie table; new modules need no migration, just an entry in `SYNCED_TABLES` (`src/sync/engine.ts`).

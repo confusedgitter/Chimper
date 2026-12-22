@@ -39,3 +39,6 @@ export function daySummary(ts: Task[], date: string): DaySummary {
   return { total: day.length, done: day.filter((t) => isDoneOn(t, date)).length }
 }
 export const nextDays = (today: string, n: number) => Array.from({ length: n }, (_, i) => addDays(today, i))
+
+/** Planner project filter: 'all', 'none' (unassigned) or a project id. */
+export const matchesProject = (t: Task, f: string) => f === 'all' || (f === 'none' ? !t.projectId : t.projectId === f)

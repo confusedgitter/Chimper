@@ -11,3 +11,5 @@ export const useHabitEntries = () => useLiveQuery(async () => alive(await db.hab
 export const useGoals = () => useLiveQuery(async () => alive(await db.goals.toArray()), [], EMPTY)
 export const useSessions = () => useLiveQuery(async () => alive(await db.focus_sessions.orderBy('date').toArray()), [], EMPTY)
 export const useActiveFocus = () => useLiveQuery(getActiveFocus, [])
+export const useProjects = () => useLiveQuery(async () => alive(await db.projects.toArray()), [], EMPTY)
+export const useMilestones = () => useLiveQuery(async () => alive(await db.project_milestones.toArray()), [], EMPTY)
