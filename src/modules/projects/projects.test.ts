@@ -4,7 +4,7 @@ import { db, type TaskRecord } from '../../db/schema'
 import { addTask, editTask, removeTask } from '../../db/productivityRepo'
 import { addMilestone, addProject, archiveProject, assignTaskProject, editMilestone, editProject, removeMilestone, restoreProject, setMilestoneDone } from '../../db/projectsRepo'
 import { SYNCED_TABLES } from '../../sync/engine'
-import { matchesProject, topLevel } from '../planner/logic'
+import { daySummary, matchesProject, topLevel } from '../planner/logic'
 import { filterProjects, isMilestoneOverdue, milestoneStats, nextMilestones, projectProgress, projectTaskStats } from './logic'
 
 beforeEach(async () => { await db.delete(); await db.open() })
@@ -108,6 +108,16 @@ describe('task <-> project link', () => {
     expect(top.filter((t) => matchesProject(t, 'all'))).toHaveLength(4)
     expect(projectTaskStats(all, p.id)).toEqual({ done: 1, total: 2 }) // recurring excluded
     expect(t1.projectId).toBe(p.id)
+  })
+  it('day summary reflects the filtered collection', async () => {
+    const p = await addProject({ name: 'A' })
+    await addTask({ title: 'a1', projectId: p.id, dueDate: '2026-12-22', status: 'completed' })
+    await addTask({ title: 'a2', projectId: p.id, dueDate: '2026-12-22' })
+    await addTask({ title: 'b1', dueDate: '2026-12-22' })
+    const all = await db.tasks.toArray()
+    expect(daySummary(all, '2026-12-22')).toEqual({ total: 3, done: 1 })
+    expect(daySummary(topLevel(all).filter((t) => matchesProject(t, p.id)), '2026-12-22')).toEqual({ total: 2, done: 1 })
+    expect(daySummary(topLevel(all).filter((t) => matchesProject(t, 'none')), '2026-12-22')).toEqual({ total: 1, done: 0 })
   })
 })
 

@@ -40,7 +40,7 @@ export function PlannerPage() {
   const overdue = useMemo(() => sortTasks(top.filter((t) => isOverdue(t, today)), sort), [top, today, sort])
   const upcoming = useMemo(() => sortTasks(top.filter((t) => isUpcoming(t, today)), sort), [top, today, sort])
   const day = useMemo(() => sortTasks(top.filter((t) => occursOn(t, date)), sort).filter((t) => showDone || !isDoneOn(t, date)), [top, date, sort, showDone])
-  const sum = daySummary(tasks, date)
+  const sum = daySummary(top, date)
   const overdueAll = topLevel(tasks).filter((t) => isOverdue(t, today)).length
 
   const submitQuick = async () => {
