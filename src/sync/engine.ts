@@ -1,3 +1,4 @@
+import { saveSnapshot, type LocalExport } from '../db/backup'
 import { db, type SyncFields } from '../db/schema'
 import { AuthError, type Remote, type RemoteRow } from './remote'
 
@@ -21,34 +22,59 @@ export async function deviceId(): Promise<string> {
   return id
 }
 
-/**
- * Binds local data to the signed-in user. First sign-in on a device uploads existing local data.
- * Signing in as a different user than last time clears the previous user's local copy first
- * (it already lives on the server), so data never leaks across accounts.
- */
-export async function bindUser(userId: string): Promise<void> {
-  const prev = await getMeta<string>('syncUserId')
-  if (prev === userId) return
-  if (prev) {
-    await db.transaction('rw', [...SYNCED_TABLES.map(table), db.syncQueue, db.conflicts, db.meta], async () => {
-      for (const t of SYNCED_TABLES) await table(t).clear()
-      await db.syncQueue.clear(); await db.conflicts.clear(); await db.meta.delete('cursor')
-    })
-  } else {
-    // Fresh device-to-account link: queue everything local for upload.
-    const now = Date.now()
-    for (const t of SYNCED_TABLES) {
-      const all = await table(t).toArray()
-      await db.transaction('rw', table(t), db.syncQueue, async () => {
-        for (const r of all) {
-          await table(t).update(r.id, { dirty: 1 })
-          await db.syncQueue.where('[table+recordId]').equals([t, r.id]).delete()
-          await db.syncQueue.add({ table: t, recordId: r.id, op: 'put', createdAt: now })
-        }
-      })
-    }
+export interface ForeignAccount { prevUserId: string; prevEmail?: string; unsynced: number }
+
+/** Builds a full export of local synced data (plus pending queue and saved conflicts). */
+export async function exportLocal(): Promise<LocalExport> {
+  const tables: Record<string, unknown[]> = {}
+  for (const t of SYNCED_TABLES) tables[t] = await table(t).toArray()
+  return {
+    app: 'chimper', format: 1, exportedAt: Date.now(), userId: await getMeta<string>('syncUserId'), email: await getMeta<string>('syncUserEmail'),
+    tables, pendingQueue: await db.syncQueue.toArray(), conflicts: await db.conflicts.toArray(),
   }
-  await setMeta('syncUserId', userId)
+}
+const countUnsynced = async () => { let n = 0; for (const t of SYNCED_TABLES) n += await table(t).where('dirty').equals(1).count(); return n }
+
+/**
+ * Decides how local data relates to the signed-in user. NEVER modifies or clears anything on its own:
+ *  - 'ok': same user as before, or no previous owner (first link: existing local data is queued for upload)
+ *  - ForeignAccount: local data belongs to a different account; sync must stay paused until the user chooses
+ *    (see switchAccount).
+ */
+export async function bindUser(userId: string, email?: string): Promise<'ok' | ForeignAccount> {
+  const prev = await getMeta<string>('syncUserId')
+  if (prev === userId) { if (email) await setMeta('syncUserEmail', email); return 'ok' }
+  if (prev) return { prevUserId: prev, prevEmail: await getMeta<string>('syncUserEmail'), unsynced: await countUnsynced() }
+  // Fresh device-to-account link: queue everything local for upload.
+  const now = Date.now()
+  for (const t of SYNCED_TABLES) {
+    const all = await table(t).toArray()
+    await db.transaction('rw', table(t), db.syncQueue, async () => {
+      for (const r of all) {
+        await table(t).update(r.id, { dirty: 1 })
+        await db.syncQueue.where('[table+recordId]').equals([t, r.id]).delete()
+        await db.syncQueue.add({ table: t, recordId: r.id, op: 'put', createdAt: now })
+      }
+    })
+  }
+  await setMeta('syncUserId', userId); if (email) await setMeta('syncUserEmail', email)
+  return 'ok'
+}
+
+/**
+ * User-confirmed switch to a different account. Always preserves the previous account's local data in the
+ * separate backup database first (never skipped); only then is the working copy cleared. Returns the export
+ * so the UI can offer a file download too.
+ */
+export async function switchAccount(userId: string, email?: string): Promise<LocalExport> {
+  const exp = await exportLocal()
+  await saveSnapshot({ createdAt: Date.now(), reason: 'account-switch', userId: exp.userId, email: exp.email, unsynced: await countUnsynced(), payload: exp })
+  await db.transaction('rw', [...SYNCED_TABLES.map(table), db.syncQueue, db.conflicts, db.meta], async () => {
+    for (const t of SYNCED_TABLES) await table(t).clear()
+    await db.syncQueue.clear(); await db.conflicts.clear(); await db.meta.delete('cursor'); await db.meta.delete('lastSyncedAt')
+  })
+  await setMeta('syncUserId', userId); if (email) await setMeta('syncUserEmail', email)
+  return exp
 }
 
 let running: Promise<SyncResult> | null = null

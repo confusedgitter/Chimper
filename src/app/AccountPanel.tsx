@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { LogOut, RefreshCw } from 'lucide-react'
+import { deleteSnapshot, listSnapshots } from '../db/backup'
 import { db } from '../db/schema'
+import { downloadJson } from '../lib/download'
 import { dismissConflict, restoreConflict } from '../sync/engine'
 import { useAuth } from '../stores/auth'
 import { useSync } from '../stores/sync'
@@ -13,6 +15,7 @@ export function AccountPanel() {
   const { configured, session, signIn, signUp, signOut, resetPassword } = useAuth()
   const { state, error, lastSyncedAt } = useSync()
   const conflicts = useLiveQuery(() => db.conflicts.orderBy('at').reverse().toArray(), [], [])
+  const snaps = useLiveQuery(() => listSnapshots(), [], [])
   const pending = useLiveQuery(() => db.syncQueue.count(), [], 0)
   const [email, setEmail] = useState(''), [password, setPassword] = useState('')
   const [mode, setMode] = useState<'in' | 'up'>('in')
@@ -40,7 +43,7 @@ export function AccountPanel() {
               <Button onClick={() => window.dispatchEvent(new Event('online'))}><RefreshCw size={16} /> Sync now</Button>
               <Button onClick={() => void signOut()}><LogOut size={16} /> Sign out</Button>
             </div>
-            <p className="text-xs text-ink-faint">Signing out keeps your data on this device. Signing in as a different account replaces the local copy with that account’s data.</p>
+            <p className="text-xs text-ink-faint">Signing out keeps your data on this device. Signing in as a different account asks first and saves a backup of this device’s data.</p>
           </div>
         ) : (
           <form onSubmit={submit} className="flex flex-col gap-3">
@@ -53,6 +56,18 @@ export function AccountPanel() {
               {mode === 'in' && <Button type="button" disabled={!email} onClick={async () => setMsg(await resetPassword(email))}>Forgot password</Button>}
             </div>
           </form>
+        )}
+        {snaps.length > 0 && (
+          <div className="mt-4 border-t border-white/10 pt-3">
+            <h3 className="mb-1 text-xs tracking-wider text-ink-faint uppercase">Local backups ({snaps.length})</h3>
+            <p className="mb-2 text-xs text-ink-dim">Saved automatically when you switched accounts. Kept until you delete them.</p>
+            {snaps.map((b) => (
+              <div key={b.id} className="flex items-center justify-between gap-2 py-1 text-sm">
+                <span className="min-w-0 truncate">{b.email ?? 'Unknown account'} · {new Date(b.createdAt).toLocaleString()}{b.unsynced ? ` · ${b.unsynced} unsynced` : ''}</span>
+                <span className="flex shrink-0 gap-1"><Button onClick={() => downloadJson(b.payload)}>Download</Button><Button onClick={() => void deleteSnapshot(b.id!)}>Delete</Button></span>
+              </div>
+            ))}
+          </div>
         )}
         {conflicts.length > 0 && (
           <div className="mt-4 border-t border-white/10 pt-3">

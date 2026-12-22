@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { AuthDialogs } from './app/AuthDialogs'
 import { Shell } from './app/Shell'
 import { Dashboard } from './dashboard/Dashboard'
 import { ModulePage } from './pages/ModulePage'
@@ -19,6 +20,7 @@ export default function App() {
   if (!ready) return <div className="bg-aurora h-full" />
   return (
     <BrowserRouter>
+      <AuthDialogs />
       <Routes>
         <Route element={<Shell />}>
           <Route index element={<Dashboard />} />

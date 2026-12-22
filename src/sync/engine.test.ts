@@ -2,25 +2,30 @@ import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { db } from '../db/schema'
 import { saveSetting } from '../db/settingsRepo'
-import { bindUser, syncNow, restoreConflict } from './engine'
+import { backups } from '../db/backup'
+import { bindUser, restoreConflict, switchAccount, syncNow } from './engine'
 import type { PushInput, PushResult, Remote, RemoteRow } from './remote'
 
 /** In-memory server mirroring push_record() semantics from the SQL migration. */
 class FakeServer implements Remote {
   rows = new Map<string, RemoteRow>(); seq = 0; down = false; losers: unknown[] = []
+  pushes = 0; failPullAfterPages = -1; pagesServed = 0
   private bump(i: PushInput, prev?: RemoteRow): RemoteRow {
     const row: RemoteRow = { table_name: i.table, id: i.id, data: i.data, client_updated_at: i.updatedAt, deleted_at: i.deletedAt ?? null, rev: (prev?.rev ?? 0) + 1, change_seq: ++this.seq }
     this.rows.set(`${i.table}/${i.id}`, row); return row
   }
-  async push(i: PushInput): Promise<PushResult> {
+  async push(i: PushInput, _dev?: string): Promise<PushResult> {
     if (this.down) throw new TypeError('network')
+    this.pushes++
     const cur = this.rows.get(`${i.table}/${i.id}`)
+    if (cur && cur.client_updated_at === i.updatedAt && (cur.deleted_at ?? undefined) === i.deletedAt && JSON.stringify(cur.data) === JSON.stringify(i.data)) return { status: 'ok', row: cur } // idempotent retry
     if (!cur || cur.rev === i.baseRev) return { status: 'ok', row: this.bump(i, cur) }
     if (i.updatedAt > cur.client_updated_at) { this.losers.push(cur); return { status: 'won', row: this.bump(i, cur) } }
     this.losers.push(i); return { status: 'lost', row: cur }
   }
   async pull(after: number, limit: number) {
     if (this.down) throw new TypeError('network')
+    if (this.failPullAfterPages >= 0 && this.pagesServed++ >= this.failPullAfterPages) throw new TypeError('network')
     return [...this.rows.values()].filter((r) => r.change_seq > after).sort((a, b) => a.change_seq - b.change_seq).slice(0, limit)
   }
   external(id: string, value: unknown, at: number) { // another device's write
@@ -70,13 +75,96 @@ describe('sync engine', () => {
     await restoreConflict(c.id!); await syncNow(srv)
     expect(srv.rows.get('settings/app')!.data.value).toBe('local'); expect(await db.conflicts.count()).toBe(0)
   })
-  it('switching accounts clears the previous local copy', async () => {
-    await bindUser('u1'); await saveSetting('app', 1); await syncNow(srv)
-    await bindUser('u2')
+  it('different account never clears data on its own; switching backs up first', async () => {
+    await bindUser('u1', 'a@x.com'); await saveSetting('app', 1); await saveSetting('layout:mobile', [2])
+    const r = await bindUser('u2', 'b@x.com')
+    expect(r).toMatchObject({ prevUserId: 'u1', prevEmail: 'a@x.com', unsynced: 2 })
+    expect(await db.settings.count()).toBe(2); expect(await db.syncQueue.count()).toBe(2) // untouched
+    await switchAccount('u2', 'b@x.com')
     expect(await db.settings.count()).toBe(0); expect(await db.syncQueue.count()).toBe(0)
+    const snaps = await backups.snapshots.toArray()
+    expect(snaps).toHaveLength(1); expect(snaps[0]).toMatchObject({ email: 'a@x.com', unsynced: 2 })
+    expect(snaps[0].payload.tables.settings).toHaveLength(2); expect(await bindUser('u2')).toBe('ok')
   })
   it('never wipes unsynced data when re-binding the same user', async () => {
-    await bindUser('u1'); srv.down = true; await saveSetting('app', 9); await bindUser('u1')
+    await bindUser('u1'); srv.down = true; await saveSetting('app', 9); expect(await bindUser('u1')).toBe('ok')
     expect(await db.settings.count()).toBe(1); expect(await db.syncQueue.count()).toBe(1)
+  })
+})
+
+const localDelete = async (id: string) => {
+  const now = Date.now() + 1
+  await db.transaction('rw', db.settings, db.syncQueue, async () => {
+    const p = (await db.settings.get(id))!
+    await db.settings.put({ ...p, deletedAt: now, updatedAt: now, version: p.version + 1, dirty: 1 })
+    await db.syncQueue.where('[table+recordId]').equals(['settings', id]).delete()
+    await db.syncQueue.add({ table: 'settings', recordId: id, op: 'delete', createdAt: now })
+  })
+}
+
+describe('conflict edge cases', () => {
+  beforeEach(async () => { await bindUser('u1') })
+  it('simultaneous writes from three devices converge on the newest, preserving losers', async () => {
+    srv.external('app', 'B', 1000); srv.external('app', 'C', 2000)        // two other devices, same base
+    await db.settings.put({ id: 'app', value: 'A', createdAt: 1, updatedAt: 1500, version: 1, dirty: 1 })
+    await db.syncQueue.add({ table: 'settings', recordId: 'app', op: 'put', createdAt: 1 })
+    await syncNow(srv)
+    expect((await db.settings.get('app'))!.value).toBe('C')               // newest (2000) wins everywhere
+    expect(srv.rows.get('settings/app')!.data.value).toBe('C')
+    expect(await db.conflicts.count()).toBe(1)                            // A (1500) kept for restore
+  })
+  it('local delete vs newer remote edit: edit wins, tombstone kept for restore', async () => {
+    await saveSetting('app', 'v'); await syncNow(srv)
+    await localDelete('app'); srv.external('app', 'edited', Date.now() + 60_000)
+    await syncNow(srv)
+    const r = (await db.settings.get('app'))!; expect(r.deletedAt).toBeUndefined(); expect(r.value).toBe('edited')
+    expect((await db.conflicts.toArray())[0].deletedAt).toBeDefined()
+  })
+  it('local delete vs older remote edit: delete wins and propagates', async () => {
+    await saveSetting('app', 'v'); await syncNow(srv)
+    srv.external('app', 'old-edit', 1); await localDelete('app'); await syncNow(srv)
+    expect(srv.rows.get('settings/app')!.deleted_at).not.toBeNull(); expect(await db.syncQueue.count()).toBe(0)
+  })
+  it('remote delete applies to a clean local record; newer local edit beats remote delete', async () => {
+    await saveSetting('a', 1); await saveSetting('b', 1); await syncNow(srv)
+    for (const id of ['a', 'b']) srv.rows.set(`settings/${id}`, { ...srv.rows.get(`settings/${id}`)!, deleted_at: 5, client_updated_at: 5, rev: 9, change_seq: ++srv.seq })
+    await saveSetting('b', 'revived')
+    await syncNow(srv)
+    expect((await db.settings.get('a'))!.deletedAt).toBe(5)
+    expect((await db.settings.get('b'))!.deletedAt).toBeUndefined(); expect(srv.rows.get('settings/b')!.deleted_at).toBeNull()
+  })
+  it('duplicate retry after a lost response does not duplicate or conflict', async () => {
+    await saveSetting('app', 'x')
+    let dropped = false
+    const flaky: Remote = { pull: (a, l) => srv.pull(a, l), push: async (i, d) => { const r = await srv.push(i, d); if (!dropped) { dropped = true; throw new TypeError('response lost') } return r } }
+    expect((await syncNow(flaky)).phase).toBe('offline')
+    expect(srv.rows.get('settings/app')!.rev).toBe(1); expect(await db.syncQueue.count()).toBe(1)
+    const r = await syncNow(flaky)
+    expect(r.phase).toBe('idle'); expect(r.conflicts).toBe(0); expect(srv.rows.get('settings/app')!.rev).toBe(1)
+    expect(srv.losers).toHaveLength(0); expect(await db.syncQueue.count()).toBe(0)
+  })
+  it('edit made while a push is in flight is not lost or marked clean', async () => {
+    await saveSetting('app', 'first'); let edited = false
+    const racing: Remote = { pull: (a, l) => srv.pull(a, l), push: async (i, d) => {
+      const r = await srv.push(i, d); if (!edited) { edited = true; await new Promise((x) => setTimeout(x, 2)); await saveSetting('app', 'second') } return r } }
+    await syncNow(racing)
+    expect(srv.rows.get('settings/app')!.data.value).toBe('second'); expect((await db.settings.get('app'))!.dirty).toBe(0)
+    expect(await db.syncQueue.count()).toBe(0); expect(await db.conflicts.count()).toBe(0)
+  })
+})
+
+describe('pull cursor', () => {
+  beforeEach(async () => { await bindUser('u1') })
+  it('pages through everything and advances the cursor only past applied rows', async () => {
+    for (let i = 0; i < 1100; i++) srv.external(`k${i}`, i, 10 + i)
+    srv.failPullAfterPages = 1                                  // page 1 (500) ok, page 2 fails mid-pull
+    expect((await syncNow(srv)).phase).toBe('offline')
+    expect(await db.settings.count()).toBe(500); expect((await db.meta.get('cursor'))!.value).toBe(500)
+    srv.failPullAfterPages = -1; await syncNow(srv)           // resume from cursor: nothing skipped
+    expect(await db.settings.count()).toBe(1100); expect((await db.meta.get('cursor'))!.value).toBe(1100)
+  })
+  it('repeated pulls are idempotent and pick up new changes', async () => {
+    srv.external('a', 1, 1); await syncNow(srv); srv.external('b', 2, 2); await syncNow(srv); await syncNow(srv)
+    expect(await db.settings.count()).toBe(2)
   })
 })

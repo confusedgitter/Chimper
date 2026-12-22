@@ -15,6 +15,7 @@ export function SyncBadge() {
   let icon = <CloudOff size={14} />, text = 'Local only'
   if (!configured) text = 'Local only · sync not configured'
   else if (!signedIn) { icon = <LogIn size={14} />; text = 'Sign in to sync' }
+  else if (state === 'blocked') { icon = <AlertTriangle size={14} className="text-accent" />; text = 'Paused · choose account' }
   else if (state === 'syncing') { icon = <Loader2 size={14} className="animate-spin" />; text = 'Syncing…' }
   else if (state === 'offline') { icon = <WifiOff size={14} />; text = `Offline${pending ? ` · ${pending} pending` : ''}` }
   else if (state === 'error' || state === 'auth') { icon = <AlertTriangle size={14} className="text-accent" />; text = state === 'auth' ? 'Sign in again' : 'Sync problem' }

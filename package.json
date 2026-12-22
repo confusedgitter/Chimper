@@ -8,6 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "test": "vitest run",
+    "test:sql": "bash supabase/tests/run-local.sh",
     "preview": "vite preview"
   },
   "dependencies": {
