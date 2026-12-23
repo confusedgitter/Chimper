@@ -1,6 +1,12 @@
 # Chimper
 Your Life. Your System. Your Rules. A local-first personal Life OS (installable PWA).
 
+## Environment setup
+- **Node.js >= 22.12** (see `.nvmrc`, enforced via `engines`). Vitest 5 does not run on Node 20. With nvm: `nvm install && nvm use`; with fnm: `fnm use --install-if-missing`; with Homebrew: `brew install node@22`.
+- Use `npm ci` for a clean install from `package-lock.json`.
+- Supabase is optional: without `.env.local` the app runs local-only.
+- Desktop browser checks (and later Playwright Chromium) are not proof of real iOS Safari behaviour; installing to an iPhone Home Screen and testing there is still required for PWA work.
+
 ```
 npm install
 npm run dev      # http://localhost:5173

@@ -22,4 +22,6 @@
 - Verified: typecheck, lint, 72 unit tests passed, including 32 new (incl. v4->v5 and v5->v6 upgrades, contribution aggregation and fake-remote push/pull/tombstone/backup tests; Vitest 5 needs Node 22+, the Node 20.20 run only works while all tests pass), production build, `git diff --check` clean, manual browser-pane check of add/validate transaction, budget exceeded state, savings goals with contributions (add, delete, totals; re-checked after the contribution-record rework), "Copy last month" message, the `1,2` input error, dashboard widgets and 375px layout. Not verified: real iPhone, 2-account / 2-device sync of finance tables.
 ## Later batches: remaining modules (journal, fitness, sleep, supplements, reading, travel), smart suggestions, analytics
 ## Batch 6: PWA/iPhone testing, offline polish
+- 6A (tooling baseline): Node >=22.12 pinned (`.nvmrc`, `engines`), env docs, `sync/controller.test.ts`, known-defect test for offline classification (`it.fails`, flips in 6C).
+- 6B storage safety/backup, 6C SW update prompt + offline status + Playwright, 6D sync robustness, 6E iPhone UX, 6F install assets. See the Batch 6 audit.
 Known: widgets for modules outside Batch 3 are placeholders; their pages are stubs.

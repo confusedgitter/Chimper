@@ -168,3 +168,26 @@ describe('pull cursor', () => {
     expect(await db.settings.count()).toBe(2)
   })
 })
+
+// Batch 6 audit C2: supabase-js returns network failures as {error}; remote.ts wraps them in a plain Error (not a TypeError).
+describe('plain-Error network failure while navigator.onLine is true', () => {
+  const failingFetch = (): Remote => ({ push: async () => { throw new Error('TypeError: Failed to fetch') }, pull: async () => [] })
+  const queued = async () => { await bindUser('u1'); await saveSetting('app', 1) }
+
+  it('current behaviour: reports phase "error" and keeps the write queued', async () => {
+    await queued()
+    expect((await syncNow(failingFetch())).phase).toBe('error')
+    expect(await db.syncQueue.count()).toBe(1)
+  })
+  // Expected-fail markers: each flips to a normal test when fixed (6C). Setup is shared with the passing test above,
+  // so a broken setup fails that test instead of hiding behind `.fails`. Delete the pinning test when these are fixed.
+  it.fails('desired: reported as phase "offline"', async () => {
+    await queued()
+    expect((await syncNow(failingFetch())).phase).toBe('offline')
+  })
+  // Found while pinning: syncNow() builds its aggregate result without `error`, so the message never reaches the UI.
+  it.fails('desired: the failure message is propagated in the result', async () => {
+    await queued()
+    expect((await syncNow(failingFetch())).error).toBeTruthy()
+  })
+})

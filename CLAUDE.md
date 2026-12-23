@@ -3,6 +3,7 @@
 Pink/plum glassmorphism Life OS. PWA, local-first. Concise replies; report completions and errors only.
 
 ## Rules
+- Node >= 22.12 (`.nvmrc`, `engines`); tests (Vitest 5) fail on older Node.
 - Build in batches, foundation first. Never build all modules at once.
 - Supabase: only URL + anon key via `.env.local` (gitignored, see `.env.example`). Never commit keys or put a service-role key in frontend code.
 - Disabling a module never deletes data. "Reset module" resets settings only.
