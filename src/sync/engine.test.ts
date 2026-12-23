@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { db } from '../db/schema'
+import { createRecord, deleteRecord, updateRecord, type Body } from '../db/records'
+import { db, type TaskRecord } from '../db/schema'
 import { saveSetting } from '../db/settingsRepo'
 import { backups } from '../db/backup'
 import { bindUser, restoreConflict, switchAccount, syncNow } from './engine'
@@ -205,7 +206,6 @@ describe('error classification and propagation', () => {
   })
   it('keeps partial progress counts alongside the error (first op pushed, second fails)', async () => {
     await bindUser('u1'); await saveSetting('app', 1)
-    const { createRecord } = await import('../db/records')
     await createRecord('tasks', { title: 't' } as never)
     let n = 0
     const flaky: Remote = { pull: async () => [], push: async (i, d) => { if (n++ === 1) throw new NetworkError('Failed to fetch'); return srv.push(i, d) } }
@@ -238,5 +238,136 @@ describe('error classification and propagation', () => {
     await queued(); await syncNow(failing(() => new NetworkError('Failed to fetch')))
     const r = await syncNow(srv)
     expect(r.phase).toBe('idle'); expect(r.error).toBeUndefined(); expect(r.errorKind).toBeUndefined()
+  })
+})
+
+// Batch 6C-3. P = version being pushed, E = local edit made while the server's answer is on its way, W = the server's winner.
+describe('local writes made while a push is awaiting the server', () => {
+  const T_BASE = 1000, T_P = 2000, T_EDIT = 4000
+  const taskBody = (title: string) => ({ title, priority: 'low', status: 'pending', context: 'general' }) as Body<TaskRecord>
+  const edit = (title = 'E') => updateRecord<TaskRecord>('tasks', 't', { title })
+  const serverRow = () => srv.rows.get('tasks/t')!
+  /** Another device's write to the same task, accepted by the server at time `at`. */
+  const otherDevice = (title: string, at: number) => {
+    const prev = serverRow()
+    srv.rows.set('tasks/t', { ...prev, data: { ...prev.data, title }, client_updated_at: at, rev: prev.rev + 1, change_seq: ++srv.seq })
+  }
+  const deferred = () => { let resolve!: () => void; const promise = new Promise<void>((r) => { resolve = r }); return { promise, resolve } }
+
+  /** The server processes the first push immediately, but its answer is held back until release(). Later pushes answer at once. */
+  function heldRemote(pull: Remote['pull'] = (a, l) => srv.pull(a, l)) {
+    const processed = deferred(), answer = deferred(), pushes: string[] = []
+    const remote: Remote = {
+      pull,
+      push: async (i, d) => {
+        const res = await srv.push(i, d); pushes.push(`${res.status}:${i.data.title}`)
+        if (pushes.length === 1) { processed.resolve(); await answer.promise }
+        return res
+      },
+    }
+    return { remote, pushes, processed: processed.promise, release: answer.resolve }
+  }
+
+  /** base synced -> P saved -> (W written by another device) -> P pushed -> `during` runs before the answer arrives. */
+  async function race(winnerAt: number | null, during: () => Promise<unknown>, editAt = T_EDIT) {
+    await createRecord<TaskRecord>('tasks', taskBody('base'), 't'); await syncNow(srv)
+    vi.setSystemTime(T_P); await edit('P'); if (winnerAt !== null) otherDevice('W', winnerAt)
+    const held = heldRemote(), sync = syncNow(held.remote)
+    await held.processed
+    vi.setSystemTime(editAt); await during()
+    const queuedDuring = await db.syncQueue.toArray()
+    held.release()
+    const result = await sync
+    return { result, pushes: held.pushes, queuedDuring, local: (await db.tasks.get('t'))!, queue: await db.syncQueue.toArray(), conflicts: await db.conflicts.toArray() }
+  }
+  const titles = (rows: { data: Record<string, unknown> }[]) => rows.map((r) => r.data.title)
+
+  // Only Date is faked: timestamps are exact and nothing waits on a timer.
+  beforeEach(async () => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(T_BASE); await bindUser('u1') })
+  afterEach(() => vi.useRealTimers())
+
+  it('lost + newer edit: the edit survives and syncs; the server keeps both displaced versions', async () => {
+    const r = await race(3000, () => edit())
+    expect(r.pushes).toEqual(['lost:P', 'won:E'])
+    expect(r.local).toMatchObject({ title: 'E', dirty: 0, rev: serverRow().rev }); expect(serverRow().data.title).toBe('E')
+    expect(titles(srv.losers as RemoteRow[])).toEqual(['P', 'W'])
+    expect(r.queue).toHaveLength(0); expect(r.conflicts).toHaveLength(0); expect(r.result.phase).toBe('idle')
+  })
+  it('lost + newer edit, then the connection drops: the edit stays dirty with exactly one queued op', async () => {
+    await createRecord<TaskRecord>('tasks', taskBody('base'), 't'); await syncNow(srv)
+    vi.setSystemTime(T_P); await edit('P'); otherDevice('W', 3000)
+    let n = 0
+    const r = await syncNow({ pull: async () => [], push: async (i, d) => {
+      if (n++) throw new NetworkError('Failed to fetch')
+      const res = await srv.push(i, d); vi.setSystemTime(T_EDIT); await edit(); return res
+    } })
+    expect(r.phase).toBe('offline'); expect(await db.tasks.get('t')).toMatchObject({ title: 'E', dirty: 1 })
+    expect(await db.syncQueue.toArray()).toMatchObject([{ table: 'tasks', recordId: 't' }])
+    await syncNow(srv); expect(serverRow().data.title).toBe('E'); expect(await db.syncQueue.count()).toBe(0) // recovers later
+  })
+  it('lost + local delete: the deletion survives and syncs', async () => {
+    const r = await race(3000, () => deleteRecord('tasks', 't'))
+    expect(r.local.deletedAt).toBe(T_EDIT); expect(serverRow().deleted_at).toBe(T_EDIT); expect(r.queue).toHaveLength(0)
+  })
+  it('lost + restored conflict: the restored version survives', async () => {
+    const id = (await db.conflicts.add({ table: 'tasks', recordId: 't', data: { ...taskBody('restored'), createdAt: 1, version: 1 }, updatedAt: 1, at: 1 }))!
+    const r = await race(3000, () => restoreConflict(id))
+    expect(r.local.title).toBe('restored'); expect(serverRow().data.title).toBe('restored')
+  })
+  it('lost + settings edit: settings use a different writer and are protected too', async () => {
+    await saveSetting('app', 'base'); await syncNow(srv)
+    vi.setSystemTime(T_P); await saveSetting('app', 'P'); srv.external('app', 'W', 3000)
+    const held = heldRemote(), sync = syncNow(held.remote); await held.processed
+    vi.setSystemTime(T_EDIT); await saveSetting('app', 'E'); held.release(); await sync
+    expect(await db.settings.get('app')).toMatchObject({ value: 'E', dirty: 0 }); expect(srv.rows.get('settings/app')!.data.value).toBe('E')
+  })
+  it('lost + several edits: they stay coalesced into one queued op, and other records keep theirs', async () => {
+    const r = await race(3000, async () => { await edit('E1'); await edit('E2'); await edit('E3'); await createRecord<TaskRecord>('tasks', taskBody('other'), 'o') })
+    expect(r.queuedDuring.map((o) => o.recordId)).toEqual(['t', 'o'])
+    expect(r.pushes).toEqual(['lost:P', 'won:E3', 'ok:other']); expect(r.local.title).toBe('E3'); expect(r.queue).toHaveLength(0)
+  })
+  it('lost + edit older than the winner: newest still wins, and the edit itself (not P) is kept as a conflict', async () => {
+    const r = await race(9000, () => edit())
+    expect(r.pushes).toEqual(['lost:P', 'lost:E']); expect(r.local).toMatchObject({ title: 'W', dirty: 0 })
+    expect(titles(r.conflicts)).toEqual(['E']); expect(r.queue).toHaveLength(0); expect(r.result.conflicts).toBe(1)
+  })
+  it.each([['in the same millisecond', T_P], ['after the clock moved backwards', T_P - 500]])('lost + edit %s is still detected and recoverable', async (_n, at) => {
+    const r = await race(3000, () => edit(), at)
+    expect(r.pushes).toEqual(['lost:P', 'lost:E']); expect(titles(r.conflicts)).toEqual(['E'])
+  })
+  it('lost + edit on a record this device never synced (no rev)', async () => {
+    srv.rows.set('tasks/t', { table_name: 'tasks', id: 't', data: { ...taskBody('W'), createdAt: 1, version: 1 }, client_updated_at: 3000, deleted_at: null, rev: 1, change_seq: ++srv.seq })
+    vi.setSystemTime(T_P); await createRecord<TaskRecord>('tasks', taskBody('P'), 't')
+    const held = heldRemote(), sync = syncNow(held.remote); await held.processed
+    vi.setSystemTime(T_EDIT); await edit(); held.release(); await sync
+    expect(held.pushes).toEqual(['lost:P', 'won:E']); expect(serverRow().data.title).toBe('E'); expect(titles(srv.losers as RemoteRow[])).toEqual(['P', 'W'])
+  })
+  it('lost + account switched meanwhile: the old row is not written into the cleared database', async () => {
+    await createRecord<TaskRecord>('tasks', taskBody('base'), 't'); await syncNow(srv)
+    vi.setSystemTime(T_P); await edit('P'); otherDevice('W', 3000)
+    const held = heldRemote(async () => []), sync = syncNow(held.remote); await held.processed
+    await switchAccount('u2'); held.release(); await sync
+    expect(await db.tasks.count()).toBe(0); expect(await db.syncQueue.count()).toBe(0)
+  })
+
+  it('lost with no local change: unchanged behaviour (adopt the winner, keep P as a conflict)', async () => {
+    const r = await race(3000, async () => {})
+    expect(r.pushes).toEqual(['lost:P']); expect(r.local).toMatchObject({ title: 'W', dirty: 0 })
+    expect(titles(r.conflicts)).toEqual(['P']); expect(r.queue).toHaveLength(0); expect(r.result.changedTables).toContain('tasks')
+  })
+  it.each([['ok', null], ['won', 1500]] as const)('%s + newer edit: the edit is not marked clean by the older push', async (status, winnerAt) => {
+    const r = await race(winnerAt, () => edit())
+    expect(r.pushes).toEqual([`${status}:P`, 'ok:E']); expect(r.local).toMatchObject({ title: 'E', dirty: 0 }); expect(serverRow().data.title).toBe('E')
+  })
+  it('ok + local delete: the deletion is not marked clean by the older push', async () => {
+    const r = await race(null, () => deleteRecord('tasks', 't'))
+    expect(r.local.deletedAt).toBe(T_EDIT); expect(serverRow().deleted_at).toBe(T_EDIT)
+  })
+  it.each([['newer', T_EDIT, 'E', []], ['older', 2500, 'W', ['E']]] as const)('edit %s than a row being pulled is kept or saved as a conflict, never dropped', async (_n, at, local, saved) => {
+    await createRecord<TaskRecord>('tasks', taskBody('base'), 't'); await syncNow(srv); otherDevice('W', 3000)
+    let edited = false
+    await syncNow({ push: (i, d) => srv.push(i, d), pull: async (a, l) => { const rows = await srv.pull(a, l); if (!edited) { edited = true; vi.setSystemTime(at); await edit() } return rows } })
+    const dirty = local === 'E' ? 1 : 0
+    expect(await db.tasks.get('t')).toMatchObject({ title: local, dirty }); expect(titles(await db.conflicts.toArray())).toEqual([...saved]); expect(await db.syncQueue.count()).toBe(dirty)
   })
 })

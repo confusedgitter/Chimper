@@ -133,19 +133,21 @@ async function push(remote: Remote, dev: string, out: SyncResult) {
     await db.transaction('rw', table(op.table), db.syncQueue, db.conflicts, async () => {
       const cur = await table(op.table).get(op.recordId)
       const changedMeanwhile = !cur || cur.updatedAt !== rec.updatedAt || cur.version !== rec.version
-      if (res.status === 'lost') {
+      if (changedMeanwhile) {
+        // Edited or deleted again while pushing: never overwrite it. It stays dirty and queued (the writer re-added the op) for its own push.
+        // Accepted: record the new server rev. Lost: leave the old rev, so the server still compares the newer edit with its winner;
+        // adopting the winner's rev here would make the next push overwrite that winner without saving it anywhere.
+        if (cur && res.status !== 'lost') await table(op.table).update(rec.id, { rev: res.row.rev })
+        await db.syncQueue.delete(op.seq!)
+        if (cur && !(await db.syncQueue.where('[table+recordId]').equals([op.table, rec.id]).count()))
+          await db.syncQueue.add({ table: op.table, recordId: rec.id, op: 'put', createdAt: Date.now() })
+      } else if (res.status === 'lost') {
         // Server version is newer: keep our losing copy for recovery and adopt the server's.
         out.conflicts++
         await db.conflicts.add({ table: op.table, recordId: rec.id, data: toData(rec), updatedAt: rec.updatedAt, deletedAt: rec.deletedAt, at: Date.now() })
         await applyRemote(op.table, res.row)
         out.changedTables.push(op.table)
         await db.syncQueue.where('[table+recordId]').equals([op.table, rec.id]).delete()
-      } else if (changedMeanwhile) {
-        // Edited again while pushing: record the new server rev, keep it dirty and queued (queue entry was re-added by the writer).
-        if (cur) await table(op.table).update(rec.id, { rev: res.row.rev })
-        await db.syncQueue.delete(op.seq!)
-        if (cur && !(await db.syncQueue.where('[table+recordId]').equals([op.table, rec.id]).count()))
-          await db.syncQueue.add({ table: op.table, recordId: rec.id, op: 'put', createdAt: Date.now() })
       } else {
         await table(op.table).update(rec.id, { rev: res.row.rev, dirty: 0 })
         await db.syncQueue.delete(op.seq!)
