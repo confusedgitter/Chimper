@@ -60,7 +60,7 @@ export function AccountPanel() {
         {snaps.length > 0 && (
           <div className="mt-4 border-t border-white/10 pt-3">
             <h3 className="mb-1 text-xs tracking-wider text-ink-faint uppercase">Local backups ({snaps.length})</h3>
-            <p className="mb-2 text-xs text-ink-dim">Saved automatically when you switched accounts. Kept until you delete them.</p>
+            <p className="mb-2 text-xs text-ink-dim">Saved automatically when you switched accounts or restored a backup. Kept until you delete them.</p>
             {snaps.map((b) => (
               <div key={b.id} className="flex items-center justify-between gap-2 py-1 text-sm">
                 <span className="min-w-0 truncate">{b.email ?? 'Unknown account'} · {new Date(b.createdAt).toLocaleString()}{b.unsynced ? ` · ${b.unsynced} unsynced` : ''}</span>

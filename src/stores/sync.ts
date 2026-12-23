@@ -4,6 +4,7 @@ import { switchAccount, type ForeignAccount } from '../sync/engine'
 import type { LocalExport } from '../db/backup'
 import { useAuth } from './auth'
 import { useSettings } from './settings'
+import { useStorage } from './storage'
 
 export type UiSyncState = 'local' | 'syncing' | 'synced' | 'offline' | 'error' | 'auth' | 'blocked'
 interface State {
@@ -22,6 +23,7 @@ function begin(userId: string, email?: string) {
     onResult: (r) => {
       void readLastSynced().then((t) => useSync.setState({ lastSyncedAt: t }))
       useSync.setState({ state: r.phase === 'idle' ? 'synced' : r.phase, error: r.error })
+      if (r.pulled > 0) useStorage.getState().dismissWiped() // data came back from the server: the "possibly wiped" hint no longer applies
       if (r.changedTables.includes('settings')) void useSettings.getState().hydrate()
     },
     onForeign: (f) => useSync.setState({ state: 'blocked', foreign: { ...f, newEmail: email } }),

@@ -1,4 +1,5 @@
 import { saveSnapshot, type LocalExport } from '../db/backup'
+import { checksumOf, countsOf } from '../db/backupSchema'
 import { db, type SyncFields } from '../db/schema'
 import { AuthError, type Remote, type RemoteRow } from './remote'
 
@@ -11,7 +12,7 @@ export interface SyncResult { phase: SyncPhase; pushed: number; pulled: number; 
 type Rec = SyncFields & Record<string, unknown>
 const STRIP = new Set(['id', 'userId', 'updatedAt', 'deletedAt', 'dirty', 'rev'])
 const table = (name: string) => db.table<Rec, string>(name)
-const toData = (r: Rec) => Object.fromEntries(Object.entries(r).filter(([k]) => !STRIP.has(k)))
+export const toData = (r: Rec) => Object.fromEntries(Object.entries(r).filter(([k]) => !STRIP.has(k)))
 
 export async function getMeta<T>(key: string): Promise<T | undefined> { return (await db.meta.get(key))?.value as T | undefined }
 export const setMeta = (key: string, value: unknown) => db.meta.put({ key, value })
@@ -27,10 +28,14 @@ export interface ForeignAccount { prevUserId: string; prevEmail?: string; unsync
 /** Builds a full export of local synced data (plus pending queue and saved conflicts). */
 export async function exportLocal(): Promise<LocalExport> {
   const tables: Record<string, unknown[]> = {}
-  for (const t of SYNCED_TABLES) tables[t] = await table(t).toArray()
+  // One read transaction so the export is a consistent snapshot even while writes happen.
+  const { queue, conflicts } = await db.transaction('r', [...SYNCED_TABLES.map(table), db.syncQueue, db.conflicts], async () => {
+    for (const t of SYNCED_TABLES) tables[t] = await table(t).toArray()
+    return { queue: await db.syncQueue.toArray(), conflicts: await db.conflicts.toArray() }
+  })
   return {
     app: 'chimper', format: 1, exportedAt: Date.now(), userId: await getMeta<string>('syncUserId'), email: await getMeta<string>('syncUserEmail'),
-    tables, pendingQueue: await db.syncQueue.toArray(), conflicts: await db.conflicts.toArray(),
+    tables, pendingQueue: queue, conflicts, dbVersion: db.verno, counts: countsOf(tables), checksum: await checksumOf(tables),
   }
 }
 const countUnsynced = async () => { let n = 0; for (const t of SYNCED_TABLES) n += await table(t).where('dirty').equals(1).count(); return n }

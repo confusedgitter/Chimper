@@ -2,6 +2,7 @@ import { NavLink, Outlet } from 'react-router-dom'
 import { LayoutDashboard, Settings, Grid2x2, type LucideIcon } from 'lucide-react'
 import { MODULES } from '../modules/registry'
 import { useSettings } from '../stores/settings'
+import { StorageBanner } from './StorageBanner'
 import { SyncBadge } from './SyncBadge'
 
 const linkCls = ({ isActive }: { isActive: boolean }) =>
@@ -37,7 +38,7 @@ export function Shell() {
       </aside>
 
       <main className="pt-[env(safe-area-inset-top)] min-w-0 flex-1 overflow-x-hidden overflow-y-auto pb-24 md:pb-0">
-        <div className="mx-auto max-w-[1400px] p-4 md:p-8"><Outlet /></div>
+        <div className="mx-auto max-w-[1400px] p-4 md:p-8"><StorageBanner /><Outlet /></div>
       </main>
 
       <nav className="pb-safe glass fixed inset-x-0 bottom-0 z-20 flex rounded-t-3xl md:hidden">

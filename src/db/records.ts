@@ -1,5 +1,6 @@
 import { db, type SyncFields } from './schema'
 import { emitLocalChange } from './events'
+import { reportWriteFailure } from './health'
 import type { SYNCED_TABLES } from '../sync/engine'
 
 type Name = Exclude<(typeof SYNCED_TABLES)[number], 'settings'>
@@ -13,7 +14,7 @@ const tbl = (n: Name) => db.table<Record<string, unknown>, string>(n)
 async function write<T extends SyncFields>(name: Name, id: string, fn: (prev: T | undefined) => Record<string, unknown> | undefined, deletedAt?: number): Promise<T | undefined> {
   const now = Date.now()
   let out: T | undefined
-  await db.transaction('rw', tbl(name), db.syncQueue, async () => {
+  try { await db.transaction('rw', tbl(name), db.syncQueue, async () => {
     const prev = (await tbl(name).get(id)) as unknown as T | undefined
     const body = fn(prev)
     if (!body) return
@@ -22,7 +23,7 @@ async function write<T extends SyncFields>(name: Name, id: string, fn: (prev: T 
     await db.syncQueue.where('[table+recordId]').equals([name, id]).delete()
     await db.syncQueue.add({ table: name, recordId: id, op: 'put', createdAt: now })
     out = rec
-  })
+  }) } catch (e) { reportWriteFailure(e); throw e }
   emitLocalChange()
   return out
 }

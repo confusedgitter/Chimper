@@ -1,6 +1,9 @@
-import { useEffect } from 'react'
+import { useCallback, useEffect } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AuthDialogs } from './app/AuthDialogs'
+import { StorageErrorScreen } from './app/StorageErrorScreen'
+import { classifyStorageError, installDbGuards, openDatabase } from './db/health'
+import { useStorage } from './stores/storage'
 import { Shell } from './app/Shell'
 import { Dashboard } from './dashboard/Dashboard'
 import { ModulePage } from './pages/ModulePage'
@@ -14,9 +17,24 @@ export default function App() {
   const ready = useSettings((s) => s.ready)
   const accent = useSettings((s) => s.settings.accent)
   const hydrate = useSettings((s) => s.hydrate)
-  useEffect(() => { void hydrate().then(() => useAuth.getState().init()).then(initSync) }, [hydrate])
+  const failure = useStorage((s) => s.openFailure)
+  // Opens IndexedDB first so a failure shows a message (and a retry) instead of a permanently blank screen.
+  const boot = useCallback(async () => {
+    const st = useStorage.getState()
+    st.setOpenFailure(undefined); installDbGuards()
+    try {
+      const r = await openDatabase()
+      if (!r.ok) { st.setOpenFailure({ kind: r.kind, message: r.message }); return }
+      await hydrate()
+      await st.runWipeCheck() // hint only; runs before sync can repopulate anything
+      await useAuth.getState().init(); initSync()
+      void st.refresh()
+    } catch (e) { st.setOpenFailure(classifyStorageError(e)) }
+  }, [hydrate])
+  useEffect(() => { void boot() }, [boot])
   useEffect(() => { document.documentElement.dataset.accent = accent }, [accent])
 
+  if (failure) return <StorageErrorScreen onRetry={() => void boot()} />
   if (!ready) return <div className="bg-aurora h-full" />
   return (
     <BrowserRouter>

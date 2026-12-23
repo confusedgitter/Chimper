@@ -5,6 +5,8 @@ export interface Snapshot { id?: number; createdAt: number; reason: string; user
 export interface LocalExport {
   app: 'chimper'; format: 1; exportedAt: number; userId?: string; email?: string
   tables: Record<string, unknown[]>; pendingQueue: unknown[]; conflicts: unknown[]
+  /** Optional additive fields (absent in older format-1 files). `checksum` is integrity-only, not authenticity. */
+  dbVersion?: number; counts?: Record<string, number>; checksum?: string
 }
 class BackupDB extends Dexie {
   snapshots!: EntityTable<Snapshot, 'id'>

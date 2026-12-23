@@ -23,5 +23,6 @@
 ## Later batches: remaining modules (journal, fitness, sleep, supplements, reading, travel), smart suggestions, analytics
 ## Batch 6: PWA/iPhone testing, offline polish
 - 6A (tooling baseline): Node >=22.12 pinned (`.nvmrc`, `engines`), env docs, `sync/controller.test.ts`, known-defect test for offline classification (`it.fails`, flips in 6C).
-- 6B storage safety/backup, 6C SW update prompt + offline status + Playwright, 6D sync robustness, 6E iPhone UX, 6F install assets. See the Batch 6 audit.
+- 6B storage safety/backup/restore: implemented (export, import preview, merge-only restore, snapshot, IndexedDB failure screens, storage status). Needs real-iPhone check of share sheet / Files picker.
+- 6C SW update prompt + offline status + Playwright, 6D sync robustness, 6E iPhone UX, 6F install assets. See the Batch 6 audit.
 Known: widgets for modules outside Batch 3 are placeholders; their pages are stubs.

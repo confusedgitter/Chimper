@@ -3,6 +3,7 @@ import { ChevronDown, RotateCcw } from 'lucide-react'
 import { MODULES } from '../modules/registry'
 import { ACCENTS, useSettings, type Accent } from '../stores/settings'
 import { AccountPanel } from '../app/AccountPanel'
+import { DataPanel } from '../app/DataPanel'
 import { Button, Glass, PageHeader, Toggle } from '../design/ui'
 
 const Row = ({ label, checked, onChange, disabled }: { label: string; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) => (
@@ -18,6 +19,7 @@ export function SettingsPage() {
       <PageHeader title="Settings" subtitle="Everything is saved on this device automatically" />
 
       <AccountPanel />
+      <DataPanel />
 
       <h2 className="mb-2 text-sm text-ink-dim">Accent colour</h2>
       <Glass className="mb-6 flex flex-wrap gap-3 p-4">
