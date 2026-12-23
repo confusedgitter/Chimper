@@ -1,10 +1,10 @@
 import 'fake-indexeddb/auto'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../db/schema'
 import { saveSetting } from '../db/settingsRepo'
 import { backups } from '../db/backup'
 import { bindUser, restoreConflict, switchAccount, syncNow } from './engine'
-import type { PushInput, PushResult, Remote, RemoteRow } from './remote'
+import { AuthError, NetworkError, RemoteError, type PushInput, type PushResult, type Remote, type RemoteRow } from './remote'
 
 /** In-memory server mirroring push_record() semantics from the SQL migration. */
 class FakeServer implements Remote {
@@ -15,7 +15,7 @@ class FakeServer implements Remote {
     this.rows.set(`${i.table}/${i.id}`, row); return row
   }
   async push(i: PushInput, _dev?: string): Promise<PushResult> {
-    if (this.down) throw new TypeError('network')
+    if (this.down) throw new NetworkError('network')
     this.pushes++
     const cur = this.rows.get(`${i.table}/${i.id}`)
     if (cur && cur.client_updated_at === i.updatedAt && (cur.deleted_at ?? undefined) === i.deletedAt && JSON.stringify(cur.data) === JSON.stringify(i.data)) return { status: 'ok', row: cur } // idempotent retry
@@ -24,8 +24,8 @@ class FakeServer implements Remote {
     this.losers.push(i); return { status: 'lost', row: cur }
   }
   async pull(after: number, limit: number) {
-    if (this.down) throw new TypeError('network')
-    if (this.failPullAfterPages >= 0 && this.pagesServed++ >= this.failPullAfterPages) throw new TypeError('network')
+    if (this.down) throw new NetworkError('network')
+    if (this.failPullAfterPages >= 0 && this.pagesServed++ >= this.failPullAfterPages) throw new NetworkError('network')
     return [...this.rows.values()].filter((r) => r.change_seq > after).sort((a, b) => a.change_seq - b.change_seq).slice(0, limit)
   }
   external(id: string, value: unknown, at: number) { // another device's write
@@ -136,7 +136,7 @@ describe('conflict edge cases', () => {
   it('duplicate retry after a lost response does not duplicate or conflict', async () => {
     await saveSetting('app', 'x')
     let dropped = false
-    const flaky: Remote = { pull: (a, l) => srv.pull(a, l), push: async (i, d) => { const r = await srv.push(i, d); if (!dropped) { dropped = true; throw new TypeError('response lost') } return r } }
+    const flaky: Remote = { pull: (a, l) => srv.pull(a, l), push: async (i, d) => { const r = await srv.push(i, d); if (!dropped) { dropped = true; throw new NetworkError('response lost') } return r } }
     expect((await syncNow(flaky)).phase).toBe('offline')
     expect(srv.rows.get('settings/app')!.rev).toBe(1); expect(await db.syncQueue.count()).toBe(1)
     const r = await syncNow(flaky)
@@ -169,25 +169,74 @@ describe('pull cursor', () => {
   })
 })
 
-// Batch 6 audit C2: supabase-js returns network failures as {error}; remote.ts wraps them in a plain Error (not a TypeError).
-describe('plain-Error network failure while navigator.onLine is true', () => {
-  const failingFetch = (): Remote => ({ push: async () => { throw new Error('TypeError: Failed to fetch') }, pull: async () => [] })
+// Batch 6C-1/6C-2: supabase-js returns network failures as {error}; remote.ts wraps them, and the engine classifies them.
+describe('error classification and propagation', () => {
+  afterEach(() => vi.unstubAllGlobals())
+  const failing = (e: () => Error): Remote => ({ push: async () => { throw e() }, pull: async () => [] })
   const queued = async () => { await bindUser('u1'); await saveSetting('app', 1) }
+  const run = async (e: () => Error) => { await queued(); const r = await syncNow(failing(e)); expect(await db.syncQueue.count()).toBe(1); return r }
 
-  it('current behaviour: reports phase "error" and keeps the write queued', async () => {
-    await queued()
-    expect((await syncNow(failingFetch())).phase).toBe('error')
-    expect(await db.syncQueue.count()).toBe(1)
+  it('plain-Error "TypeError: Failed to fetch" (as wrapped by supabase-js) is offline and keeps the write queued', async () => {
+    const r = await run(() => new Error('TypeError: Failed to fetch'))
+    expect(r.phase).toBe('offline'); expect(r.errorKind).toBe('network')
   })
-  // Expected-fail markers: each flips to a normal test when fixed (6C). Setup is shared with the passing test above,
-  // so a broken setup fails that test instead of hiding behind `.fails`. Delete the pinning test when these are fixed.
-  it.fails('desired: reported as phase "offline"', async () => {
-    await queued()
-    expect((await syncNow(failingFetch())).phase).toBe('offline')
+  it('propagates the original reason into the final result', async () => {
+    const r = await run(() => new Error('TypeError: Failed to fetch'))
+    expect(r.error).toBe('TypeError: Failed to fetch')
   })
-  // Found while pinning: syncNow() builds its aggregate result without `error`, so the message never reaches the UI.
-  it.fails('desired: the failure message is propagated in the result', async () => {
-    await queued()
-    expect((await syncNow(failingFetch())).error).toBeTruthy()
+  it.each(['Load failed', 'FetchError: NetworkError when attempting to fetch resource.'])('Safari/Firefox network message %j is offline', async (m) => {
+    expect((await run(() => new Error(m))).phase).toBe('offline')
+  })
+  it('an unrelated programming TypeError is NOT offline', async () => {
+    const r = await run(() => new TypeError("Cannot read properties of undefined (reading 'id')"))
+    expect(r.phase).toBe('error'); expect(r.errorKind).toBe('unknown'); expect(r.error).toContain('Cannot read properties')
+  })
+  it('auth failures stay distinct and keep their message', async () => {
+    const r = await run(() => new AuthError('JWT expired'))
+    expect(r.phase).toBe('auth'); expect(r.errorKind).toBe('auth'); expect(r.error).toBe('JWT expired')
+  })
+  it('server errors (5xx) are error/server, validation errors (22023) are error/validation, neither is offline', async () => {
+    const s = await run(() => new RemoteError('upstream down', '', 503))
+    expect(s.phase).toBe('error'); expect(s.errorKind).toBe('server'); expect(s.error).toBe('upstream down')
+  })
+  it('validation error', async () => {
+    const r = await run(() => new RemoteError('invalid data', '22023', 400))
+    expect(r.phase).toBe('error'); expect(r.errorKind).toBe('validation'); expect(r.error).toBe('invalid data')
+  })
+  it('keeps partial progress counts alongside the error (first op pushed, second fails)', async () => {
+    await bindUser('u1'); await saveSetting('app', 1)
+    const { createRecord } = await import('../db/records')
+    await createRecord('tasks', { title: 't' } as never)
+    let n = 0
+    const flaky: Remote = { pull: async () => [], push: async (i, d) => { if (n++ === 1) throw new NetworkError('Failed to fetch'); return srv.push(i, d) } }
+    const r = await syncNow(flaky)
+    expect(r.phase).toBe('offline'); expect(r.pushed).toBe(1); expect(r.error).toBe('Failed to fetch'); expect(await db.syncQueue.count()).toBe(1)
+  })
+  it.each([
+    [() => new RemoteError('invalid data', '22023', 400), 'validation'],
+    [() => new RemoteError('upstream down', '', 503), 'server'],
+    [() => new TypeError('x is not a function'), 'unknown'],
+  ] as const)('connection drops mid-sync: %s keeps its own kind (%s)', async (make, kind) => {
+    vi.stubGlobal('navigator', { onLine: true })
+    const r = await run(() => { vi.stubGlobal('navigator', { onLine: false }); return make() })
+    expect(navigator.onLine).toBe(false)
+    expect(r.phase).toBe('error'); expect(r.errorKind).toBe(kind); expect(r.error).toBe(make().message)
+  })
+  it('starting offline keeps the phase, kind and reason, makes no request and keeps the queue', async () => {
+    await queued(); vi.stubGlobal('navigator', { onLine: false })
+    const r = await syncNow(srv)
+    expect(r).toMatchObject({ phase: 'offline', errorKind: 'network', error: 'No internet connection' })
+    expect(srv.pushes).toBe(0); expect(await db.syncQueue.count()).toBe(1)
+  })
+  it('going offline between coalesced passes keeps earlier progress and the network reason', async () => {
+    await queued(); vi.stubGlobal('navigator', { onLine: true })
+    const dropping: Remote = { push: (i, d) => srv.push(i, d), pull: async () => { vi.stubGlobal('navigator', { onLine: false }); return [] } }
+    const first = syncNow(dropping); void syncNow(dropping) // second call requests one more pass
+    expect(await first).toMatchObject({ phase: 'offline', errorKind: 'network', error: 'No internet connection', pushed: 1 })
+  })
+  it('a successful run after a failure carries no stale error', async () => {
+    await queued(); await syncNow(failing(() => new NetworkError('Failed to fetch')))
+    const r = await syncNow(srv)
+    expect(r.phase).toBe('idle'); expect(r.error).toBeUndefined(); expect(r.errorKind).toBeUndefined()
   })
 })

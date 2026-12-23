@@ -67,6 +67,13 @@ describe('sync controller', () => {
     await vi.advanceTimersByTimeAsync(60_000); expect(sync.syncNow.mock.calls.length).toBeGreaterThanOrEqual(4)
   })
 
+  it('hands the failure reason and kind to onResult unchanged', async () => {
+    const failed: SyncResult = { ...result('offline'), error: 'TypeError: Failed to fetch', errorKind: 'network' }
+    sync.syncNow.mockResolvedValue(failed)
+    await start()
+    expect(hooks.onResult).toHaveBeenCalledWith(failed)
+  })
+
   it('does not auto-retry on an auth result', async () => {
     sync.syncNow.mockResolvedValue(result('auth'))
     await start(); const n = sync.syncNow.mock.calls.length

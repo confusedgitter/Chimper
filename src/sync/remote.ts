@@ -1,4 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { AuthError, NetworkError, RemoteError, looksLikeFetchFailure } from './errors'
+
+export { AuthError, NetworkError, RemoteError }
 
 /** Server row shape (public.records). */
 export interface RemoteRow {
@@ -16,28 +19,29 @@ export interface Remote {
   pull(afterSeq: number, limit: number): Promise<RemoteRow[]>
 }
 
-export class AuthError extends Error {}
-
 export function supabaseRemote(sb: SupabaseClient): Remote {
   return {
     async push(i, deviceId) {
-      const { data, error } = await sb.rpc('push_record', {
+      const { data, error, status } = await sb.rpc('push_record', {
         p_table: i.table, p_id: i.id, p_data: i.data, p_updated_at: i.updatedAt,
         p_deleted_at: i.deletedAt ?? null, p_base_rev: i.baseRev ?? null, p_device: deviceId,
       })
-      if (error) throw toError(error)
+      if (error) throw toError(error, status)
       return data as PushResult
     },
     async pull(afterSeq, limit) {
-      const { data, error } = await sb.from('records').select('table_name,id,data,client_updated_at,deleted_at,rev,change_seq')
+      const { data, error, status } = await sb.from('records').select('table_name,id,data,client_updated_at,deleted_at,rev,change_seq')
         .gt('change_seq', afterSeq).order('change_seq', { ascending: true }).limit(limit)
-      if (error) throw toError(error)
+      if (error) throw toError(error, status)
       return (data ?? []) as RemoteRow[]
     },
   }
 }
 
-function toError(e: { message: string; code?: string; status?: number }): Error {
-  if (e.code === '28000' || e.code === 'PGRST301' || e.status === 401 || e.status === 403) return new AuthError(e.message)
-  return new Error(e.message)
+/** Maps a supabase-js `{error}` to a typed error. `status` is the HTTP status of the response (0 = no response). */
+function toError(e: { message: string; code?: string }, status = 0): Error {
+  const code = e.code ?? ''
+  if (code === '28000' || code === 'PGRST301' || status === 401) return new AuthError(e.message)
+  if (status === 0 && !code && looksLikeFetchFailure(e.message)) return new NetworkError(e.message)
+  return new RemoteError(e.message, code, status)
 }

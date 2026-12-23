@@ -1,13 +1,14 @@
 import { saveSnapshot, type LocalExport } from '../db/backup'
 import { checksumOf, countsOf } from '../db/backupSchema'
 import { db, type SyncFields } from '../db/schema'
-import { AuthError, type Remote, type RemoteRow } from './remote'
+import { classifyError, phaseFor, type ErrorKind } from './errors'
+import type { Remote, RemoteRow } from './remote'
 
 /** Dexie tables that sync. Add module tables here as they are created. */
 export const SYNCED_TABLES = ['settings', 'tasks', 'habits', 'habit_entries', 'goals', 'focus_sessions', 'projects', 'project_milestones', 'finance_transactions', 'finance_budgets', 'finance_savings_goals', 'finance_savings_contributions'] as const
 
 export type SyncPhase = 'idle' | 'syncing' | 'offline' | 'error' | 'auth'
-export interface SyncResult { phase: SyncPhase; pushed: number; pulled: number; conflicts: number; error?: string; changedTables: string[] }
+export interface SyncResult { phase: SyncPhase; pushed: number; pulled: number; conflicts: number; error?: string; errorKind?: ErrorKind; changedTables: string[] }
 
 type Rec = SyncFields & Record<string, unknown>
 const STRIP = new Set(['id', 'userId', 'updatedAt', 'deletedAt', 'dirty', 'rev'])
@@ -96,7 +97,7 @@ export function syncNow(remote: Remote): Promise<SyncResult> {
         const r = await pass(remote)
         total = { ...total, phase: r.phase, pushed: total.pushed + r.pushed, pulled: total.pulled + r.pulled,
           conflicts: total.conflicts + r.conflicts, changedTables: [...new Set([...total.changedTables, ...r.changedTables])] }
-        if (r.phase !== 'idle') break
+        if (r.phase !== 'idle') { total = { ...total, error: r.error, errorKind: r.errorKind }; break } // keep why it stopped
       } while (again)
       return total
     } finally { running = null }
@@ -107,16 +108,15 @@ export function syncNow(remote: Remote): Promise<SyncResult> {
 async function pass(remote: Remote): Promise<SyncResult> {
   const out: SyncResult = { phase: 'idle', pushed: 0, pulled: 0, conflicts: 0, changedTables: [] }
   try {
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) return { ...out, phase: 'offline' }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return { ...out, phase: 'offline', errorKind: 'network', error: 'No internet connection' }
     const dev = await deviceId()
     await push(remote, dev, out)
     await pull(remote, out)
     await setMeta('lastSyncedAt', Date.now())
     return out
   } catch (e) {
-    if (e instanceof AuthError) return { ...out, phase: 'auth', error: e.message }
-    const offline = e instanceof TypeError || (typeof navigator !== 'undefined' && navigator.onLine === false)
-    return { ...out, phase: offline ? 'offline' : 'error', error: (e as Error).message }
+    const errorKind = classifyError(e)
+    return { ...out, phase: phaseFor(errorKind), errorKind, error: e instanceof Error ? e.message : String(e) }
   }
 }
 
