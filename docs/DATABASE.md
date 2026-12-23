@@ -1,4 +1,4 @@
-# Data model (v1)
+# Data model
 
 IndexedDB database `chimper` (Dexie). Every synced record has `SyncFields`: `id` (client UUID or fixed key), `userId?`, `createdAt`, `updatedAt`, `deletedAt?` (soft delete), `version`, `dirty` (0/1).
 
@@ -12,6 +12,22 @@ IndexedDB database `chimper` (Dexie). Every synced record has `SyncFields`: `id`
 Module data tables are added per module in new `version()` blocks.
 
 **v4 (batch 4).** `projects` (`id, status, updatedAt, dirty`; name, description, startDate, targetDate, status, priority, statusBeforeArchive), `project_milestones` (`id, projectId, targetDate, updatedAt, dirty`; title, description, targetDate, done, completedAt). `tasks` gains optional `projectId` (indexed). Both new tables sync through the generic `records` table.
+
+**v5 (batch 5, Personal Finance).** New tables only (3 tables); existing tables untouched. All sync through the generic `records` table (listed in `SYNCED_TABLES`). Money is **integer paise** (INR); dates are local `YYYY-MM-DD`.
+| Table | Key / indexes | Fields |
+|---|---|---|
+| `finance_transactions` | `id, date, type, categoryId, updatedAt, dirty` | `type` (`income`/`expense`), `amountPaise` (int > 0), `date`, `categoryId` (built-in id valid for `type`), `note?` |
+| `finance_budgets` | `id, month, updatedAt, dirty` | `id` = `${month}:${categoryId \| 'overall'}` (so one budget per month+category), `month` (`YYYY-MM`), `categoryId?` (expense category; absent = overall), `amountPaise` (int > 0) |
+| `finance_savings_goals` | `id, updatedAt, dirty` | `name`, `targetPaise` (int > 0), `openingPaise` (int >= 0: amount already saved when the goal was set up; v5 stored this as a mutable `savedPaise`, see v6), `targetDate?` |
+
+**v6 (batch 5).** Adds `finance_savings_contributions` (`id, goalId, date, updatedAt, dirty`; `goalId`, `amountPaise` int > 0, `date` local YYYY-MM-DD). The v5 block is unchanged. The v6 upgrade copies each v5 goal's `savedPaise` into `openingPaise` (0 if missing/invalid), removes `savedPaise`, bumps `version`/`updatedAt`, sets `dirty` and re-queues exactly one sync op per goal (soft-deleted goals included) so other devices receive the new shape; nothing is deleted or cleared and other tables are untouched. A goal row pulled from a not-yet-upgraded device that still has `savedPaise` is read as its opening amount.
+Deletes are soft (`deletedAt`). Budgets are deleted/revived by their deterministic id.
+
+**Savings contribution model.** A goal has no mutable running total. Contributions are **append-only records** (own id, `goalId`, paise, date), so rapid taps and additions from several devices are separate rows that all survive sync instead of overwriting one shared number. Saved total = `openingPaise` + sum of the goal's non-deleted contributions; complete when saved >= target, progress capped at 100%. A wrong contribution is soft-deleted (tombstone, syncs). Editing a goal changes only its own fields (name, target, opening amount, date); concurrent edits of the *goal record itself* are still last-write-wins via the normal conflict path. Removing a goal hides it and keeps its contribution rows (not shown, not deleted). There is no "withdraw": correct by deleting the contribution or lowering the opening amount.
+
+**Budget threshold.** A budget is "near limit" from 85% spent (`NEAR_LIMIT_PERCENT` in `src/modules/finance/logic.ts`, integer comparison `spent*100 >= limit*85`) up to and including 100%; above 100% it is "exceeded".
+
+**Amount input.** `parseRupees` accepts plain digits or Indian grouping (`1,234`, `12,34,567`), optional leading `₹`, at most 2 decimals, > 0 (or >= 0 where allowed), at most Rs 100 crore. Malformed grouping (`1,2`, `1,234,567`) is rejected.
 
 ## Sync (batch 2)
 Migration `supabase/migrations/0001_sync.sql` (idempotent; applied to the dedicated Chimper Supabase project on 2026-12-22). Tables:

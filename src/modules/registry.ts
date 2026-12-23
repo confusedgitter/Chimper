@@ -50,7 +50,7 @@ export const MODULES: readonly ModuleDef[] = [
   },
   {
     id: 'finance', name: 'Personal Finance', tagline: 'Spending, budgets and savings', icon: Wallet,
-    features: [f('expenses', 'Income & expenses'), f('budgets', 'Budgets'), f('savings', 'Savings goals'), f('recurring', 'Recurring expenses'), f('reports', 'Reports', false)],
+    features: [f('expenses', 'Income & expenses'), f('budgets', 'Budgets'), f('savings', 'Savings goals')],
     widgets: [w('spending', 'Spending this month', 4, 3), w('budget', 'Budget status', 3, 3)],
   },
   {

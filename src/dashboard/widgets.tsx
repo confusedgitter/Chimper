@@ -3,13 +3,16 @@ import { Link } from 'react-router-dom'
 import { ArrowRight } from 'lucide-react'
 import { Check, Progress } from '../design/ui'
 import { setHabitDone, setTaskDone } from '../db/productivityRepo'
-import { useActiveFocus, useGoals, useMilestones, useProjects, useHabitEntries, useHabits, useSessions, useTasks } from '../stores/live'
+import { useActiveFocus, useFinanceBudgets, useFinanceTransactions, useGoals, useMilestones, useProjects, useHabitEntries, useHabits, useSessions, useTasks } from '../stores/live'
 import { dateKey, fmtDate, fmtDuration, fmtTime, parseKey, WEEKDAY_SHORT } from '../lib/dates'
 import { daySummary, isDoneOn, isOverdue, isUpcoming, occursOn, sortTasks, topLevel } from '../modules/planner/logic'
 import { goalProgress, isScheduled, streaks } from '../modules/habits/logic'
 import { elapsedMs, totalSec, weekTotals } from '../modules/study/logic'
 import { FocusControls } from '../modules/study/StudyPage'
 import { filterProjects, isMilestoneOverdue, milestoneStats, nextMilestones, projectDeadline, projectProgress, projectTaskStats, sortProjects } from '../modules/projects/logic'
+import { categoryLabel } from '../modules/finance/categories'
+import { monthBudgets, monthLabel, monthOf, monthTotals, spentByCategory } from '../modules/finance/logic'
+import { formatPaise } from '../modules/finance/money'
 import { clock, useNow } from '../modules/study/useNow'
 
 const More = ({ to, children }: { to: string; children: ReactNode }) => (
@@ -137,4 +140,35 @@ export function NextMilestones() {
           <span className={`shrink-0 text-xs ${isMilestoneOverdue(m, today) ? 'text-rose-300' : 'text-ink-dim'}`}>{m.targetDate ? fmtDate(m.targetDate, today) : 'no date'}</span></div>
         <div className="truncate text-xs text-ink-faint">{p.name}</div></Link>))}</div>
     <More to="/m/projects">Open projects</More></>
+}
+
+export function SpendingWidget() {
+  const txs = useFinanceTransactions()
+  const month = monthOf(dateKey())
+  const t = monthTotals(txs, month)
+  const top = Object.entries(spentByCategory(txs, month)).sort((a, b) => b[1] - a[1])[0]
+  return <>
+    {t.count === 0 ? <Empty>No transactions in {monthLabel(month)} yet. Add your first one.</Empty> : <>
+      <div className="text-xs text-ink-dim">Spent in {monthLabel(month)}</div>
+      <div className="text-3xl font-semibold">{formatPaise(t.expense, true)}</div>
+      <div className="mt-2 space-y-0.5 text-sm text-ink-dim">
+        <div className="flex justify-between"><span>Income</span><span className="text-emerald-300">{formatPaise(t.income, true)}</span></div>
+        <div className="flex justify-between"><span>Net</span><span className={t.net < 0 ? 'text-rose-300' : ''}>{t.net < 0 ? '−' : ''}{formatPaise(Math.abs(t.net), true)}</span></div>
+        {top && <div className="flex justify-between"><span>Top category</span><span className="truncate pl-2">{categoryLabel(top[0])}</span></div>}
+      </div></>}
+    <More to="/m/finance">Open finance</More></>
+}
+export function BudgetWidget() {
+  const budgets = useFinanceBudgets(), txs = useFinanceTransactions()
+  const month = monthOf(dateKey())
+  const mb = monthBudgets(budgets, txs, month)
+  const rows = [...(mb.overall ? [{ label: 'Overall', s: mb.overall }] : []), ...mb.categories.slice(0, mb.overall ? 2 : 3).map((s) => ({ label: categoryLabel(s.budget.categoryId), s }))]
+  return <>
+    <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto">{rows.length === 0 ? <Empty>No budget set for {monthLabel(month)}. Set one to track your spending.</Empty> : rows.map(({ label, s }) => (
+      <div key={s.budget.id}>
+        <div className="mb-1 flex justify-between gap-2 text-sm"><span className="truncate">{label}</span><span className={`shrink-0 text-xs ${s.exceeded ? 'text-rose-300' : 'text-ink-dim'}`}>{s.exceeded ? `over by ${formatPaise(s.over, true)}` : `${formatPaise(s.remaining, true)} left`}</span></div>
+        <Progress value={s.ratio} className={s.exceeded ? '[&>div]:from-rose-500 [&>div]:to-rose-400' : ''} />
+        <div className="mt-0.5 text-xs text-ink-faint">{formatPaise(s.spent, true)} of {formatPaise(s.limit, true)}</div>
+      </div>))}</div>
+    <More to="/m/finance?tab=budgets">Open budgets</More></>
 }
