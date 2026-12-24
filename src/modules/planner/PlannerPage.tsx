@@ -85,7 +85,7 @@ export function PlannerPage() {
         <select aria-label="Sort" className={fieldCls + ' w-auto'} value={sort} onChange={(e) => setSort(e.target.value as SortKey)}>
           <option value="time">Sort: time</option><option value="priority">Sort: priority</option><option value="created">Sort: newest</option>
         </select>
-        {view === 'day' && <label className="flex items-center gap-1.5 text-ink-dim"><input type="checkbox" checked={showDone} onChange={(e) => setShowDone(e.target.checked)} /> Done</label>}
+        {view === 'day' && <label className="flex min-h-11 items-center gap-1.5 text-ink-dim md:min-h-0"><input type="checkbox" className="size-5 md:size-auto" checked={showDone} onChange={(e) => setShowDone(e.target.checked)} /> Done</label>}
       </div>
 
       {view === 'day' && (
@@ -131,33 +131,33 @@ function TaskRow({ t, all, date, today, showDate, onEdit, onReschedule }: {
     <div className="py-2.5">
       <div className="flex items-start gap-3">
         <Check done={done} onChange={(v) => void setTaskDone(t, v, date)} label={`${done ? 'Reopen' : 'Complete'} ${t.title}`} />
-        <button className="min-w-0 flex-1 text-left" onClick={() => onEdit(t)}>
-          <div className={`truncate ${done ? 'text-ink-faint line-through' : ''}`}>{t.title}</div>
+        <button className="min-h-11 min-w-0 flex-1 text-left md:min-h-0" onClick={() => onEdit(t)}>
+          <div className={`line-clamp-2 [overflow-wrap:anywhere] ${done ? 'text-ink-faint line-through' : ''}`}>{t.title}</div>
           <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-ink-dim">
             {f.priorities && <span className="flex items-center gap-1"><i className={`size-2 rounded-full ${PRIO_DOT[t.priority]}`} />{cap(t.priority)}</span>}
             {showDate && t.dueDate && <span className={isOverdue(t, today) ? 'text-rose-300' : ''}>{fmtDate(t.dueDate, today)}</span>}
             {t.dueTime && <span className="flex items-center gap-1"><Clock size={11} />{fmtTime(t.dueTime)}</span>}
-            {proj && <span className="rounded-full bg-accent/20 px-2">{proj.name}</span>}
+            {proj && <span className="max-w-full rounded-full bg-accent/20 px-2 [overflow-wrap:anywhere]">{proj.name}</span>}
             {t.context !== 'general' && <span className="rounded-full bg-white/10 px-2">{cap(t.context)}</span>}
             {t.recurrence && <span className="flex items-center gap-1"><Repeat size={11} />{t.recurrence === 'daily' ? 'Daily' : 'Weekly'}</span>}
             {subs.length > 0 && <span className="flex items-center gap-1"><ListChecks size={11} />{subs.filter((s) => s.status === 'completed').length}/{subs.length}</span>}
             {focusSec >= 60 && <span>{fmtDuration(focusSec)} focused</span>}
           </div>
         </button>
-        {onReschedule && <Button className="min-h-8 px-2 text-xs" onClick={() => void editTask(t.id, { dueDate: today })}>Move to today</Button>}
+        {onReschedule && <Button size="sm" className="px-2 text-xs" onClick={() => void editTask(t.id, { dueDate: today })}>Move to today</Button>}
         {studyOn && !done && !active && (
-          <button aria-label={`Start focus on ${t.title}`} className="grid size-8 shrink-0 place-items-center rounded-full bg-white/10 text-accent"
+          <button aria-label={`Start focus on ${t.title}`} className="grid size-11 shrink-0 place-items-center rounded-full bg-white/10 text-accent md:size-8"
             onClick={async () => { await startFocus({ kind: t.context === 'work' ? 'work' : t.context === 'personal' ? 'personal' : 'study', taskId: t.id, subject: t.title }); nav('/m/study') }}>
             <Play size={14} />
           </button>
         )}
       </div>
       {subs.length > 0 && (
-        <div className="mt-1.5 ml-10 space-y-1">
+        <div className="mt-1.5 ml-10 md:space-y-1">
           {subs.map((s) => (
-            <div key={s.id} className="flex items-center gap-2 text-sm">
+            <div key={s.id} className="flex min-h-11 items-center gap-2 text-sm md:min-h-0">
               <Check done={s.status === 'completed'} onChange={(v) => void setTaskDone(s, v, date)} label={`Subtask ${s.title}`} />
-              <span className={s.status === 'completed' ? 'text-ink-faint line-through' : 'text-ink-dim'}>{s.title}</span>
+              <span className={`min-w-0 [overflow-wrap:anywhere] ${s.status === 'completed' ? 'text-ink-faint line-through' : 'text-ink-dim'}`}>{s.title}</span>
             </div>
           ))}
         </div>

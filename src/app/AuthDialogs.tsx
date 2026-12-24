@@ -4,13 +4,19 @@ import { downloadJson } from '../lib/download'
 import { useAuth } from '../stores/auth'
 import { confirmAccountSwitch, declineAccountSwitch, useSync } from '../stores/sync'
 import { Button, Glass } from '../design/ui'
+import { useScrollLock } from '../lib/overlay'
 
-const Overlay = ({ children, label }: { children: React.ReactNode; label: string }) => (
-  <div role="dialog" aria-modal="true" aria-label={label} className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-    <Glass className="w-full max-w-md p-5">{children}</Glass>
-  </div>
-)
-const input = 'min-h-11 w-full rounded-xl bg-white/10 px-3 text-sm outline-none focus:ring-2 focus:ring-accent'
+/** Scrolls when its content is taller than the screen (short phones, landscape) and keeps clear of the notch and home indicator. */
+function Overlay({ children, label }: { children: React.ReactNode; label: string }) {
+  useScrollLock()
+  return (
+    <div role="dialog" aria-modal="true" aria-label={label}
+      className="fixed inset-0 z-50 flex overflow-y-auto overscroll-contain bg-black/60 p-4 pt-[max(1rem,env(safe-area-inset-top))] pr-[max(1rem,env(safe-area-inset-right))] pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] backdrop-blur-sm">
+      <Glass className="m-auto w-full max-w-md p-5">{children}</Glass>
+    </div>
+  )
+}
+const input = 'min-h-11 w-full rounded-xl bg-white/10 px-3 text-base outline-none focus:ring-2 focus:ring-accent md:text-sm'
 
 /** Shown when the signed-in account differs from the one this device's data belongs to. Nothing is cleared until confirmed. */
 function SwitchDialog() {

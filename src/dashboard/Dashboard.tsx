@@ -18,7 +18,8 @@ export function Dashboard() {
   const { settings, layouts, setLayout, resetLayout, setWidget } = useSettings()
   const [editing, setEditing] = useState(false)
   const [now] = useState(() => new Date())
-  const { width, containerRef, mounted } = useContainerWidth()
+  // Measure the real container before the grid first renders; the hook's default assumes a 1280px container.
+  const { width, containerRef, mounted } = useContainerWidth({ measureBeforeMount: true })
   const visible = useMemo(() => visibleWidgets(settings), [settings])
   const layout = useMemo(() => resolveLayout(layouts[mode], visible, mode), [layouts, visible, mode])
   const g = GRID[mode]
@@ -57,17 +58,17 @@ export function Dashboard() {
               const m = MODULE_MAP[moduleId]
               return (
                 <div key={key}>
-                  <Glass className="relative flex h-full flex-col overflow-hidden p-4">
+                  <Glass className="relative flex h-full flex-col overflow-hidden p-3 md:p-4">
                     <div className="mb-2 flex items-center gap-2 text-sm text-ink-dim">
                       <m.icon size={16} className="text-accent" /><span className="truncate">{def.title}</span>
                     </div>
-                    {hasWidget(key) ? <div className={`flex min-h-0 flex-1 flex-col ${editing ? 'pointer-events-none' : ''}`}>{widgetBody(key)}</div> : (
+                    {hasWidget(key) ? <div className={`flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto ${editing ? 'pointer-events-none' : ''}`}>{widgetBody(key)}</div> : (
                       <Link to={`/m/${moduleId}`} className="mt-auto text-xs text-ink-faint hover:text-ink">
                         <div className="mb-1 text-3xl font-semibold text-ink">—</div>{m.name} · coming soon
                       </Link>)}
                     {editing && (
                       <button aria-label={`Hide ${def.title}`} onClick={() => setWidget(moduleId, def.id, false)}
-                        className="absolute top-2 right-2 grid size-8 place-items-center rounded-full bg-black/30 text-ink-dim hover:text-ink">
+                        className="absolute top-1 right-1 grid size-11 place-items-center md:top-2 md:right-2 md:size-8 rounded-full bg-black/30 text-ink-dim hover:text-ink">
                         <EyeOff size={15} />
                       </button>
                     )}

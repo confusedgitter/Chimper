@@ -36,14 +36,19 @@ export function FocusControls({ compact }: { compact?: boolean }) {
           <Button variant="primary" onClick={() => void finishFocus({ completeTask: !!linked && completeTask })}><Square size={16} />Finish</Button>
           <Button aria-label="Discard session" onClick={() => { if (elapsedMs(active, Date.now()) < 60_000 || confirm('Discard this session without saving?')) void discardFocus() }}><X size={16} /></Button>
         </div>
-        {linked && <label className="mt-3 inline-flex items-center gap-2 text-sm text-ink-dim"><input type="checkbox" checked={completeTask} onChange={(e) => setCompleteTask(e.target.checked)} /> Mark task done when finished</label>}
+        {linked && <label className="mt-3 inline-flex min-h-11 items-center gap-2 text-sm text-ink-dim md:min-h-0"><input type="checkbox" className="size-5 md:size-auto" checked={completeTask} onChange={(e) => setCompleteTask(e.target.checked)} /> Mark task done when finished</label>}
       </div>
     )
   }
   return (
     <form className={compact ? 'space-y-2' : 'space-y-3'} onSubmit={(e) => { e.preventDefault(); void startFocus({ kind, subject: subject.trim() || undefined, taskId: taskId || undefined }) }}>
-      <div className="flex gap-1 rounded-2xl bg-white/6 p-1">{KINDS.map((k) => (
-        <button type="button" key={k} aria-pressed={kind === k} onClick={() => setKind(k)} className={`min-h-9 flex-1 rounded-xl text-sm ${kind === k ? 'bg-white/15 font-medium' : 'text-ink-dim'}`}>{cap(k)}</button>))}</div>
+      {compact && (
+        <select aria-label="Focus type" className={`${fieldCls} md:hidden`} value={kind} onChange={(e) => setKind(e.target.value as FocusKind)}>
+          {KINDS.map((k) => <option key={k} value={k}>{cap(k)}</option>)}
+        </select>
+      )}
+      <div className={`gap-1 rounded-2xl bg-white/6 p-1 ${compact ? 'hidden md:flex' : 'flex'}`}>{KINDS.map((k) => (
+        <button type="button" key={k} aria-pressed={kind === k} onClick={() => setKind(k)} className={`min-h-11 flex-1 rounded-xl text-sm md:min-h-9 ${kind === k ? 'bg-white/15 font-medium' : 'text-ink-dim'}`}>{cap(k)}</button>))}</div>
       {!compact && <Field label="Subject or topic (optional)"><input className={fieldCls} list="subjects" value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="e.g. Linear algebra" />
         <datalist id="subjects">{subjects.map((s) => <option key={s} value={s} />)}</datalist></Field>}
       <select aria-label="Planner task" className={fieldCls} value={taskId} onChange={(e) => { setTaskId(e.target.value); const t = tasks.find((x) => x.id === e.target.value); if (t) { setSubject(subject || t.title); if (t.context !== 'general') setKind(t.context) } }}>
@@ -64,7 +69,7 @@ export function StudyPage() {
   return (
     <>
       <PageHeader title="Study & Work" subtitle={`${fmtDuration(totalSec(sessions, today))} focused today`} />
-      <div className="grid gap-3 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
         <Glass className="p-5"><FocusControls /></Glass>
         <Glass className="p-5">
           <h2 className="mb-3 text-sm text-ink-dim">This week · {fmtDuration(week.reduce((n, d) => n + d.sec, 0))}</h2>
@@ -81,9 +86,9 @@ export function StudyPage() {
         <div className="divide-y divide-white/8">{recent.map((s) => (
           <div key={s.id} className="flex items-center gap-3 px-1 py-2.5 text-sm">
             <div className="min-w-0 flex-1"><div className="truncate">{s.subject || cap(s.kind)}</div>
-              <div className="text-xs text-ink-dim">{cap(s.kind)} · {fmtDate(s.date, today)}{s.taskId && ` · ${tasks.find((t) => t.id === s.taskId)?.title ?? 'task'}`}</div></div>
+              <div className="text-xs text-ink-dim [overflow-wrap:anywhere]">{cap(s.kind)} · {fmtDate(s.date, today)}{s.taskId && ` · ${tasks.find((t) => t.id === s.taskId)?.title ?? 'task'}`}</div></div>
             <span className="font-medium">{fmtDuration(s.durationSec)}</span>
-            <button aria-label="Delete session" className="text-ink-faint" onClick={() => void removeSession(s.id)}><Trash2 size={15} /></button>
+            <button aria-label="Delete session" className="grid size-11 shrink-0 place-items-center text-ink-faint md:size-auto" onClick={() => void removeSession(s.id)}><Trash2 size={15} /></button>
           </div>))}</div>
       </Glass>
     </>

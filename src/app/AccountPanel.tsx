@@ -10,7 +10,7 @@ import { useSync } from '../stores/sync'
 import { syncStatus } from '../stores/syncStatus'
 import { Button, Glass } from '../design/ui'
 
-const input = 'min-h-11 w-full rounded-xl bg-white/10 px-3 text-sm outline-none focus:ring-2 focus:ring-accent'
+const input = 'min-h-11 w-full rounded-xl bg-white/10 px-3 text-base outline-none focus:ring-2 focus:ring-accent md:text-sm'
 
 export function AccountPanel() {
   const { configured, session, signIn, signUp, signOut, resetPassword } = useAuth()

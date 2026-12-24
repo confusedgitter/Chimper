@@ -86,7 +86,7 @@ function Transactions({ month }: { month: string }) {
             <button key={t.id} className="flex w-full items-center gap-3 py-3 text-left" aria-label={`Edit ${t.type} ${categoryLabel(t.categoryId)} ${formatPaise(t.amountPaise)}`} onClick={() => setEdit(t)}>
               <div className="min-w-0 flex-1">
                 <div className="truncate text-sm">{categoryLabel(t.categoryId)}</div>
-                <div className="truncate text-xs text-ink-dim">{fmtDate(t.date, today)}{t.note ? ` · ${t.note}` : ''}</div>
+                <div className="line-clamp-2 text-xs text-ink-dim [overflow-wrap:anywhere]">{fmtDate(t.date, today)}{t.note ? ` · ${t.note}` : ''}</div>
               </div>
               <div className={`shrink-0 text-sm font-medium ${t.type === 'income' ? 'text-emerald-300' : 'text-rose-300'}`}>{t.type === 'income' ? '+' : '−'}{formatPaise(t.amountPaise)}</div>
             </button>
@@ -217,13 +217,13 @@ function Savings() {
     <>
       <div className="mb-3 flex justify-end"><Button variant="primary" aria-label="New savings goal" onClick={() => setEdit('new')}><Plus size={16} />New goal</Button></div>
       {goals.length === 0 ? <Glass className="p-6 text-sm text-ink-faint">No savings goals yet. Create one with a target amount to track your progress.</Glass> : (
-        <div className="grid gap-3 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
           {goals.map((g) => {
             const p = goalProgress(g, contribs, today)
             return (
-              <Glass key={g.id} className="p-4">
+              <Glass key={g.id} className="min-w-0 p-4">
                 <div className="mb-1 flex items-start justify-between gap-2">
-                  <h2 className="flex min-w-0 items-center gap-2 text-base font-medium"><PiggyBank size={16} className="shrink-0 text-accent" /><span className="truncate">{g.name}</span></h2>
+                  <h2 className="flex min-w-0 items-start gap-2 text-base font-medium"><PiggyBank size={16} className="mt-1 shrink-0 text-accent" /><span className="line-clamp-2 min-w-0 [overflow-wrap:anywhere]">{g.name}</span></h2>
                   {p.complete && <span className="rounded-full bg-emerald-400/20 px-2 py-0.5 text-xs text-emerald-200">Completed</span>}
                 </div>
                 <div className="mb-2 text-xs text-ink-dim">{formatPaise(p.saved, true)} of {formatPaise(g.targetPaise, true)} · {Math.round(p.ratio * 100)}%</div>
@@ -233,8 +233,8 @@ function Savings() {
                   {g.targetDate && !p.complete && <span className={p.daysLeft! < 0 ? 'text-rose-300' : ''}> · {p.daysLeft! < 0 ? 'past target date' : `by ${fmtDate(g.targetDate, today)}`}</span>}
                 </div>
                 <div className="mt-3 flex gap-2">
-                  <Button className="min-h-9" aria-label={p.complete ? `View contributions to ${g.name}` : `Add contribution to ${g.name}`} onClick={() => setAdd(g)}>{p.complete ? 'Contributions' : <><Plus size={15} />Contribute</>}</Button>
-                  <Button className="min-h-9" aria-label={`Edit goal ${g.name}`} onClick={() => setEdit(g)}>Edit</Button>
+                  <Button size="sm" aria-label={p.complete ? `View contributions to ${g.name}` : `Add contribution to ${g.name}`} onClick={() => setAdd(g)}>{p.complete ? 'Contributions' : <><Plus size={15} />Contribute</>}</Button>
+                  <Button size="sm" aria-label={`Edit goal ${g.name}`} onClick={() => setEdit(g)}>Edit</Button>
                 </div>
               </Glass>
             )
@@ -303,7 +303,7 @@ function ContributionSheet({ goal, saved, contribs, onClose }: { goal: FinanceSa
           {contribs.map((c) => (
             <li key={c.id} className="flex items-center gap-2 py-2 text-sm">
               <span className="flex-1">{fmtDate(c.date, today)}</span><span>{formatPaise(c.amountPaise)}</span>
-              <button aria-label={`Delete contribution of ${formatPaise(c.amountPaise)} on ${c.date}`} className="grid size-8 place-items-center rounded-full bg-white/10 text-rose-300"
+              <button aria-label={`Delete contribution of ${formatPaise(c.amountPaise)} on ${c.date}`} className="grid size-11 place-items-center rounded-full bg-white/10 text-rose-300 md:size-8"
                 onClick={() => { if (confirm('Delete this contribution?')) void removeContribution(c.id) }}><Trash2 size={14} /></button>
             </li>
           ))}

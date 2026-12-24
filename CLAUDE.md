@@ -42,3 +42,9 @@ Add to `MODULES`, add tables in a new Dexie `version()`, add the table to `SYNCE
 
 ## Account isolation
 - Every local write of account data goes through `userWrite()` in `src/db/owner.ts` (module records via `records.ts` already do). Sync writes use `ownedWrite()` in `engine.ts`. Never write account data outside these; `ownerEpoch` rules are in `docs/DATABASE.md`.
+
+## Mobile layout (Batch 6D)
+- Touch-first sizing is `max-md` by default: controls are ≥44px and fields 16px below `md` (`fieldCls`, `Button size`), desktop sizes unchanged. Grids need `grid-cols-1` and long user text needs `[overflow-wrap:anywhere]`/`min-w-0`.
+- Dialogs/sheets call `useScrollLock()` (`src/lib/overlay.ts`, locks the `data-scroll-root` element in `Shell`, ref-counted); `Sheet` also fits the visual viewport above the keyboard.
+- Dashboard grid measures its container before first render (`measureBeforeMount`).
+- Widgets declare `minH` in the registry (rows needed to show fixed content). `resolveLayout` lifts saved heights up to it (never shrinks, never rewrites storage), so a new default size never needs a layout migration.

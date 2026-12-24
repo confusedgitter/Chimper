@@ -17,7 +17,7 @@ import { clock, useNow } from '../modules/study/useNow'
 
 const More = ({ to, children }: { to: string; children: ReactNode }) => (
   <div className="mt-auto pt-3">
-    <Link to={to} className="group flex min-h-11 w-full items-center justify-between gap-2 rounded-xl border border-white/15 bg-white/10 px-4 py-2.5 text-sm font-medium text-ink transition hover:border-accent/50 hover:bg-white/20 focus-visible:bg-white/20 active:scale-[0.98] active:bg-white/25">
+    <Link to={to} className="group flex min-h-11 w-full items-center justify-between gap-2 rounded-xl border border-white/15 bg-white/10 px-3 py-2.5 text-sm md:px-4 font-medium text-ink transition hover:border-accent/50 hover:bg-white/20 focus-visible:bg-white/20 active:scale-[0.98] active:bg-white/25">
       {children}<ArrowRight size={16} className="shrink-0 text-accent transition group-hover:translate-x-0.5" aria-hidden />
     </Link>
   </div>
@@ -33,9 +33,9 @@ export function TodayTasks() {
     <>
       <div className="mb-1 text-xs text-ink-dim">{s.done}/{s.total} done today{list.some((t) => isOverdue(t, today)) && ' · some overdue'}</div>
       {s.total > 0 && <Progress value={s.done / s.total} className="mb-2" />}
-      <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto">
+      <div className="min-h-0 flex-1 overflow-y-auto md:space-y-1.5">
         {list.length === 0 ? <Empty>{s.total ? 'All done for today 🎉' : 'Nothing planned today.'}</Empty> : list.map((t) => (
-          <div key={t.id} className="flex items-center gap-2.5 text-sm">
+          <div key={t.id} className="flex min-h-11 items-center gap-2.5 text-sm md:min-h-0">
             <Check done={false} onChange={() => void setTaskDone(t, true, today)} label={`Complete ${t.title}`} />
             <span className="min-w-0 flex-1 truncate">{t.title}</span>
             {isOverdue(t, today) ? <span className="text-xs text-rose-300">overdue</span> : t.dueTime && <span className="text-xs text-ink-dim">{fmtTime(t.dueTime)}</span>}
@@ -74,9 +74,9 @@ export function HabitsToday() {
   const today = dateKey()
   const list = habits.filter((h) => !h.archivedAt && isScheduled(h, today))
   return <>
-    <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto">{list.length === 0 ? <Empty>No habits scheduled today.</Empty> : list.map((h) => {
+    <div className="min-h-0 flex-1 overflow-y-auto md:space-y-1.5">{list.length === 0 ? <Empty>No habits scheduled today.</Empty> : list.map((h) => {
       const dates = new Set(entries.filter((e) => e.habitId === h.id).map((e) => e.date))
-      return <div key={h.id} className="flex items-center gap-2.5 text-sm">
+      return <div key={h.id} className="flex min-h-11 items-center gap-2.5 text-sm md:min-h-0">
         <Check done={dates.has(today)} onChange={(v) => void setHabitDone(h.id, today, v)} label={`${h.title} today`} />
         <span className="min-w-0 flex-1 truncate">{h.title}</span><span className="text-xs text-ink-dim">🔥 {streaks(h, dates, today).current}</span></div>
     })}</div><More to="/m/habits">Open habits</More></>

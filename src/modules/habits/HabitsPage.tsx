@@ -72,21 +72,22 @@ function HabitCard({ h, dates, today, history, showStreaks, onEdit }: { h: Habit
     <Glass className="p-4">
       <div className="flex items-center gap-3">
         <Check done={dates.has(today)} onChange={(v) => void setHabitDone(h.id, today, v)} label={`${dates.has(today) ? 'Undo' : 'Complete'} ${h.title} today`} />
-        <button className="min-w-0 flex-1 text-left" onClick={onEdit}>
-          <div className="truncate font-medium">{h.title}</div>
+        <button className="min-h-11 min-w-0 flex-1 text-left" onClick={onEdit}>
+          <div className="line-clamp-2 font-medium [overflow-wrap:anywhere]">{h.title}</div>
           <div className="text-xs text-ink-dim">{h.schedule === 'daily' ? 'Every day' : h.days.map((d) => WEEKDAY_SHORT[d]).join(' · ') || 'No days'}{!scheduled && ' · rest day'}</div>
         </button>
         <button type="button" onClick={onEdit} aria-label={`Edit ${h.title}`} title="Edit habit"
-          className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-3 text-xs font-medium text-ink transition hover:bg-white/20 active:scale-95">
+          className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 md:min-h-10 md:min-w-0 rounded-xl border border-white/15 bg-white/10 px-3 text-xs font-medium text-ink transition hover:bg-white/20 active:scale-95">
           <Pencil size={14} /><span className="hidden sm:inline">Edit</span></button>
         {showStreaks && <div className="text-right text-xs text-ink-dim"><div className="flex items-center justify-end gap-1 text-base font-semibold text-ink"><Flame size={16} className="text-accent" />{s.current}</div>best {s.best}</div>}
       </div>
+      {/* Below 375px seven 44px cells do not fit the card, so the week wraps 4 + 3 instead of shrinking the targets. The transparent border keeps the visual gap without shrinking the hit area. */}
       {history && (
-        <div className="mt-3 grid grid-cols-7 gap-1.5" aria-label="This week">
+        <div className="mt-3 grid grid-cols-4 min-[375px]:grid-cols-7 md:gap-1.5" aria-label="This week">
           {weekOverview(h, dates, today).map(({ date, state }) => (
             <button key={date} title={fmtDate(date, today)} aria-label={`${fmtDate(date, today)}: ${state}`}
               onClick={() => state !== 'off' && void setHabitDone(h.id, date, state !== 'done')}
-              className={`grid h-9 place-items-center rounded-lg text-[11px] ${state === 'done' ? 'bg-gradient-to-br from-accent to-accent-2 text-[#1a0b1f]' : state === 'missed' ? 'bg-rose-500/20 text-rose-200' : state === 'off' ? 'bg-white/4 text-ink-faint' : 'bg-white/10 text-ink-dim'} ${date === today ? 'ring-1 ring-accent' : ''}`}>
+              className={`grid h-11 place-items-center rounded-lg border-2 border-transparent bg-clip-padding text-[11px] md:h-9 md:border-0 ${state === 'done' ? 'bg-gradient-to-br from-accent to-accent-2 text-[#1a0b1f]' : state === 'missed' ? 'bg-rose-500/20 text-rose-200' : state === 'off' ? 'bg-white/4 text-ink-faint' : 'bg-white/10 text-ink-dim'} ${date === today ? 'ring-1 ring-inset ring-accent' : ''}`}>
               {WEEKDAY_SHORT[new Date(date + 'T00:00').getDay()][0]}
             </button>
           ))}
@@ -112,10 +113,10 @@ function HabitEditor({ habit, onClose }: { habit?: HabitRecord; onClose: () => v
         <Field label="Habit"><input autoFocus required className={fieldCls} value={title} onChange={(e) => setTitle(e.target.value)} /></Field>
         <Tabs value={schedule} onChange={setSchedule} options={[{ id: 'daily', label: 'Every day' }, { id: 'weekdays', label: 'Selected days' }]} />
         {schedule === 'weekdays' && (
-          <div className="grid grid-cols-7 gap-1.5">
+          <div className="grid grid-cols-4 min-[350px]:grid-cols-7 md:gap-1.5">
             {WEEKDAY_SHORT.map((d, i) => (
               <button type="button" key={d} aria-pressed={days.includes(i)} onClick={() => setDays(days.includes(i) ? days.filter((x) => x !== i) : [...days, i])}
-                className={`min-h-10 rounded-lg text-xs ${days.includes(i) ? 'bg-gradient-to-br from-accent to-accent-2 text-[#1a0b1f]' : 'bg-white/10 text-ink-dim'}`}>{d}</button>
+                className={`min-h-11 rounded-lg border-2 border-transparent bg-clip-padding text-xs md:min-h-10 md:border-0 ${days.includes(i) ? 'bg-gradient-to-br from-accent to-accent-2 text-[#1a0b1f]' : 'bg-white/10 text-ink-dim'}`}>{d}</button>
             ))}
           </div>
         )}
@@ -158,9 +159,9 @@ function GoalCard({ g, milestones, onEdit }: { g: GoalRecord; milestones: boolea
   const late = g.status === 'active' && g.deadline && g.deadline < today
   return (
     <Glass className={`p-4 ${g.status !== 'active' ? 'opacity-70' : ''}`}>
-      <button className="flex w-full items-start gap-2 text-left" onClick={onEdit}>
+      <button className="flex min-h-11 w-full items-start gap-2 text-left" onClick={onEdit}>
         <Target size={18} className="mt-0.5 shrink-0 text-accent" />
-        <div className="min-w-0 flex-1"><div className="truncate font-medium">{g.title}</div>
+        <div className="min-w-0 flex-1"><div className="line-clamp-2 font-medium [overflow-wrap:anywhere]">{g.title}</div>
           <div className="text-xs text-ink-dim">{g.status !== 'active' ? cap(g.status) : g.deadline ? <span className={late ? 'text-rose-300' : ''}>{late ? 'Overdue · ' : 'Due '}{fmtDate(g.deadline, today)}</span> : 'No deadline'}</div></div>
         <div className="text-lg font-semibold">{Math.round(p * 100)}%</div>
       </button>
@@ -168,8 +169,8 @@ function GoalCard({ g, milestones, onEdit }: { g: GoalRecord; milestones: boolea
       {g.target ? (
         <div className="flex items-center gap-2 text-sm">
           <span className="flex-1 text-ink-dim">{g.current} / {g.target} {g.unit}</span>
-          {g.status === 'active' && <><Button className="min-h-9 px-3" onClick={() => void editGoal(g.id, { current: Math.max(0, g.current - 1) })} aria-label="Decrease progress">−1</Button>
-            <Button className="min-h-9 px-3" onClick={() => void editGoal(g.id, { current: g.current + 1 })} aria-label="Increase progress">+1</Button></>}
+          {g.status === 'active' && <><Button size="sm" className="px-3" onClick={() => void editGoal(g.id, { current: Math.max(0, g.current - 1) })} aria-label="Decrease progress">−1</Button>
+            <Button size="sm" className="px-3" onClick={() => void editGoal(g.id, { current: g.current + 1 })} aria-label="Increase progress">+1</Button></>}
         </div>
       ) : null}
       {milestones && g.milestones.length > 0 && (

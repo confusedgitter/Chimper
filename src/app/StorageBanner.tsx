@@ -25,7 +25,7 @@ export function StorageBanner() {
           <AlertTriangle size={18} className="mt-0.5 shrink-0 text-accent" />
           <span className="min-w-0 flex-1">{n.text}</span>
           {n.action}
-          {n.dismiss && <button aria-label="Dismiss" onClick={n.dismiss} className="grid size-8 shrink-0 place-items-center rounded-full bg-white/10"><X size={16} /></button>}
+          {n.dismiss && <button aria-label="Dismiss" onClick={n.dismiss} className="grid size-11 shrink-0 place-items-center rounded-full bg-white/10 md:size-8"><X size={16} /></button>}
         </div>
       ))}
     </div>

@@ -50,15 +50,15 @@ function ProjectList({ onOpen }: { onOpen: (id: string) => void }) {
       <PageHeader title="Projects & Milestones" subtitle={`${filterProjects(projects, 'active').length} active`}
         actions={<Button variant="primary" aria-label="New project" onClick={() => setEdit(true)}><Plus size={16} /><span className="hidden sm:inline">New project</span></Button>} />
       <Tabs value={view} onChange={setView} options={[{ id: 'active', label: 'Active' }, { id: 'all', label: 'All' }, { id: 'closed', label: 'Completed & archived' }]} />
-      <div className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+      <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
         {list.length === 0 && <Glass className="p-6 text-sm text-ink-faint md:col-span-2 xl:col-span-3">{empty[view]}</Glass>}
         {list.map((p) => {
           const ms = milestoneStats(milestones.filter((m) => m.projectId === p.id), today)
           const ts = projectTaskStats(tasks, p.id)
           return (
-            <Glass key={p.id} className="p-4">
-              <button className="block w-full text-left" onClick={() => onOpen(p.id)} aria-label={`Open project ${p.name}`}>
-                <div className="mb-1 flex items-start justify-between gap-2"><h2 className="min-w-0 truncate text-base font-medium">{p.name}</h2><StatusPill status={p.status} /></div>
+            <Glass key={p.id} className="min-w-0 p-4">
+              <button className="block w-full min-w-0 text-left" onClick={() => onOpen(p.id)} aria-label={`Open project ${p.name}`}>
+                <div className="mb-1 flex items-start justify-between gap-2"><h2 className="min-w-0 line-clamp-2 text-base font-medium [overflow-wrap:anywhere]">{p.name}</h2><StatusPill status={p.status} /></div>
                 <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-dim">
                   <span className="flex items-center gap-1"><i className={`size-2 rounded-full ${PRIO_DOT[p.priority]}`} />{PRIORITY_LABEL[p.priority]}</span>
                   <DeadlineText p={p} today={today} />
@@ -115,7 +115,7 @@ function ProjectDetail({ project: p, onBack }: { project: ProjectRecord; onBack:
       <Glass className="mb-3 p-4">
         <div className="mb-2 flex items-center justify-between">
           <h2 className="text-sm font-medium text-ink-dim">Planner tasks · {tstats.done}/{tstats.total} done</h2>
-          <Link to={`/m/planner?project=${p.id}`} className="flex min-h-9 items-center gap-1.5 rounded-xl bg-white/10 px-3 text-sm hover:bg-white/15"><ListChecks size={15} className="text-accent" />View tasks</Link>
+          <Link to={`/m/planner?project=${p.id}`} className="flex min-h-11 items-center gap-1.5 rounded-xl bg-white/10 px-3 text-sm hover:bg-white/15 md:min-h-9"><ListChecks size={15} className="text-accent" />View tasks</Link>
         </div>
         {unlinked.length > 0 && (
           <select aria-label="Link an existing task" className={fieldCls} value="" onChange={(e) => e.target.value && void assignTaskProject(e.target.value, p.id)}>
@@ -130,7 +130,7 @@ function ProjectDetail({ project: p, onBack }: { project: ProjectRecord; onBack:
         <Glass className="p-4">
           <div className="mb-2 flex items-center justify-between">
             <h2 className="text-sm font-medium text-ink-dim">Milestones · {mstats.done}/{mstats.total} complete{mstats.overdue > 0 && <span className="text-rose-300"> · {mstats.overdue} overdue</span>}</h2>
-            <Button className="min-h-9" aria-label="Add milestone" onClick={() => setMs('new')}><Plus size={15} />Add</Button>
+            <Button size="sm" aria-label="Add milestone" onClick={() => setMs('new')}><Plus size={15} />Add</Button>
           </div>
           {mine.length === 0 ? <p className="py-3 text-sm text-ink-faint">No milestones yet. Break the project into checkpoints.</p> : (
             <div className="divide-y divide-white/8">

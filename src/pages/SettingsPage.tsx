@@ -25,7 +25,7 @@ export function SettingsPage() {
       <Glass className="mb-6 flex flex-wrap gap-3 p-4">
         {(Object.keys(ACCENTS) as Accent[]).map((a) => (
           <button key={a} aria-label={ACCENTS[a].label} aria-pressed={settings.accent === a} onClick={() => setAccent(a)}
-            className={`flex items-center gap-2 rounded-full px-3 py-2 text-sm ${settings.accent === a ? 'bg-white/20' : 'bg-white/5'}`}>
+            className={`flex min-h-11 items-center gap-2 rounded-full px-3 py-2 text-sm ${settings.accent === a ? 'bg-white/20' : 'bg-white/5'}`}>
             <span className="size-4 rounded-full" style={{ background: ACCENTS[a].swatch }} />{ACCENTS[a].label}
           </button>
         ))}
@@ -46,12 +46,12 @@ export function SettingsPage() {
             <Glass key={m.id} className="p-4">
               <div className="flex items-center gap-3">
                 <m.icon className="shrink-0 text-accent" size={22} />
-                <button className="min-w-0 flex-1 text-left" onClick={() => setOpen(isOpen ? null : m.id)} aria-expanded={isOpen}>
+                <button className="min-h-11 min-w-0 flex-1 text-left" onClick={() => setOpen(isOpen ? null : m.id)} aria-expanded={isOpen}>
                   <div className="truncate font-medium">{m.name}</div>
                   <div className="truncate text-xs text-ink-dim">{m.tagline}</div>
                 </button>
                 <Toggle label={`${m.name} enabled`} checked={ms.enabled} onChange={(v) => patchModule(m.id, { enabled: v })} />
-                <button aria-label="Expand" onClick={() => setOpen(isOpen ? null : m.id)}><ChevronDown className={`transition ${isOpen ? 'rotate-180' : ''}`} size={18} /></button>
+                <button aria-label="Expand" className="-m-3 grid size-11 shrink-0 place-items-center" onClick={() => setOpen(isOpen ? null : m.id)}><ChevronDown className={`transition ${isOpen ? 'rotate-180' : ''}`} size={18} /></button>
               </div>
               {isOpen && (
                 <div className="mt-3 border-t border-white/10 pt-3">

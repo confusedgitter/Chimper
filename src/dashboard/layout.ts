@@ -4,7 +4,7 @@ import type { AppSettings, Mode } from '../stores/settings'
 
 export const GRID = {
   desktop: { cols: 12, rowHeight: 84, margin: [16, 16] as [number, number] },
-  mobile: { cols: 2, rowHeight: 78, margin: [12, 12] as [number, number] },
+  mobile: { cols: 2, rowHeight: 84, margin: [12, 12] as [number, number] },
 }
 
 export interface VisibleWidget { key: string; moduleId: ModuleId; def: WidgetDef }
@@ -15,10 +15,12 @@ export function visibleWidgets(s: AppSettings): VisibleWidget[] {
   )
 }
 
-const defaultSize = (d: WidgetDef, mode: Mode) =>
-  mode === 'desktop' ? { w: d.w, h: d.h, minW: 2, minH: 2 } : { w: d.w >= 5 ? 2 : 1, h: Math.max(2, d.h), minW: 1, minH: 2 }
+export const minRows = (d: WidgetDef) => d.minH ?? 2
 
-/** Stored positions win; widgets without one are flowed in after the existing ones. Hidden widgets keep their stored spot. */
+const defaultSize = (d: WidgetDef, mode: Mode) =>
+  mode === 'desktop' ? { w: d.w, h: d.h, minW: 2, minH: minRows(d) } : { w: d.w >= 5 ? 2 : 1, h: Math.max(2, d.h), minW: 1, minH: minRows(d) }
+
+/** Stored positions win (heights only grow, to the widget's `minH`); widgets without one are flowed in after the existing ones. Hidden widgets keep their stored spot. */
 export function resolveLayout(stored: LayoutItem[], visible: VisibleWidget[], mode: Mode): LayoutItem[] {
   const cols = GRID[mode].cols
   const byId = new Map(stored.map((i) => [i.i, i]))
@@ -26,8 +28,11 @@ export function resolveLayout(stored: LayoutItem[], visible: VisibleWidget[], mo
   const fresh: VisibleWidget[] = []
   for (const v of visible) {
     const s = byId.get(v.key)
-    if (s) out.push({ ...s, w: Math.min(s.w, cols), minW: defaultSize(v.def, mode).minW, minH: defaultSize(v.def, mode).minH })
-    else fresh.push(v)
+    if (s) {
+      const { minW, minH } = defaultSize(v.def, mode)
+      // Resizing already stops at minH, so a saved height below it came from an older, smaller default: lift it to fit the content.
+      out.push({ ...s, w: Math.min(s.w, cols), h: Math.max(s.h, minH), minW, minH })
+    } else fresh.push(v)
   }
   let x = 0, y = out.reduce((m, i) => Math.max(m, i.y + i.h), 0), rowH = 0
   for (const v of fresh) {

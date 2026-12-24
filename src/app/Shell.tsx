@@ -37,7 +37,7 @@ export function Shell() {
         <NavLink to="/settings" className={linkCls}><Settings size={18} /> Settings</NavLink>
       </aside>
 
-      <main className="pt-[env(safe-area-inset-top)] min-w-0 flex-1 overflow-x-hidden overflow-y-auto pb-24 md:pb-0">
+      <main data-scroll-root className="pt-[env(safe-area-inset-top)] min-w-0 flex-1 overflow-x-hidden overflow-y-auto pb-24 md:pb-0">
         <div className="mx-auto max-w-[1400px] p-4 md:p-8"><StorageBanner /><Outlet /></div>
       </main>
 

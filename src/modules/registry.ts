@@ -8,8 +8,11 @@ export type ModuleId =
   | 'journal' | 'study' | 'projects' | 'reading' | 'travel'
 
 export interface FeatureDef { id: string; label: string; defaultOn?: boolean }
-/** Desktop size on a 12-column grid. Widget keys are namespaced `${moduleId}:${id}` and must stay stable. */
-export interface WidgetDef { id: string; title: string; w: number; h: number; defaultOn?: boolean }
+/**
+ * Desktop size on a 12-column grid. Widget keys are namespaced `${moduleId}:${id}` and must stay stable.
+ * `minH` is the fewest grid rows that show the widget's fixed content without scrolling (default 2). Saved layouts are lifted to it.
+ */
+export interface WidgetDef { id: string; title: string; w: number; h: number; minH?: number; defaultOn?: boolean }
 export interface ModuleDef {
   id: ModuleId
   name: string
@@ -20,13 +23,13 @@ export interface ModuleDef {
 }
 
 const f = (id: string, label: string, defaultOn = true): FeatureDef => ({ id, label, defaultOn })
-const w = (id: string, title: string, w: number, h: number): WidgetDef => ({ id, title, w, h })
+const w = (id: string, title: string, w: number, h: number, minH?: number): WidgetDef => ({ id, title, w, h, ...(minH ? { minH } : {}) })
 
 export const MODULES: readonly ModuleDef[] = [
   {
     id: 'planner', name: 'Daily Planner', tagline: 'Tasks, calendar and time blocking', icon: CalendarCheck,
     features: [f('subtasks', 'Subtasks'), f('priorities', 'Priorities'), f('deadlines', 'Deadlines'), f('recurring', 'Recurring tasks'), f('calendar', 'Calendar'), f('timeBlocking', 'Time blocking', false)],
-    widgets: [w('today', "Today's tasks", 6, 4), w('upcoming', 'Upcoming deadlines', 3, 3), w('summary', 'Daily summary', 3, 2)],
+    widgets: [w('today', "Today's tasks", 6, 4), w('upcoming', 'Upcoming deadlines', 3, 3), w('summary', 'Daily summary', 3, 3, 3)],
   },
   {
     id: 'habits', name: 'Habits & Goals', tagline: 'Streaks, goals and milestones', icon: Flame,
