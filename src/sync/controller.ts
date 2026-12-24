@@ -11,14 +11,15 @@ export interface ControllerHooks {
   onForeign: (f: ForeignAccount) => void
 }
 
-const BACKOFF = [5_000, 15_000, 60_000, 300_000]
+const RETRY_BASE_MS = 5_000, RETRY_MAX_MS = 300_000
+export const retryDelay = (failures: number) => Math.min(RETRY_BASE_MS * 2 ** failures, RETRY_MAX_MS)
 
 /** Starts automatic sync for a signed-in user: on change, on reconnect/focus, on interval, and on Realtime events. */
 export function startSync(userId: string, email: string | undefined, hooks: ControllerHooks): () => void {
   const sb = supabase
   if (!sb) return () => {}
-  const remote = supabaseRemote(sb)
-  let stopped = false, blocked = false, fails = 0
+  const remote = supabaseRemote(sb, userId)
+  let stopped = false, blocked = false, fails = 0, notBefore = 0, wasOffline = false
   let timer: ReturnType<typeof setTimeout> | undefined
   let retry: ReturnType<typeof setTimeout> | undefined
   let channel: RealtimeChannel | undefined
@@ -26,14 +27,20 @@ export function startSync(userId: string, email: string | undefined, hooks: Cont
   const run = async () => {
     if (stopped || blocked) return
     hooks.onStatus('syncing')
-    const r = await syncNow(remote)
+    const r = await syncNow(remote, userId)
     if (stopped) return
     hooks.onResult(r)
     clearTimeout(retry)
-    if (r.phase === 'offline' || r.phase === 'error') retry = setTimeout(() => void run(), BACKOFF[Math.min(fails++, BACKOFF.length - 1)])
-    else fails = 0
+    wasOffline = r.phase === 'offline'
+    if (r.phase === 'offline' || r.phase === 'error') {
+      const delay = retryDelay(fails++)
+      notBefore = Date.now() + delay
+      retry = setTimeout(() => void run(), delay)
+    } else resetBackoff()
   }
-  const schedule = (ms = 800) => { clearTimeout(timer); timer = setTimeout(() => void run(), ms) }
+  const resetBackoff = () => { fails = 0; notBefore = 0; clearTimeout(retry) }
+  // While backing off, the interval, local edits, focus and Realtime wait for the retry timer instead of adding requests.
+  const schedule = (ms = 800) => { if (Date.now() < notBefore) return; clearTimeout(timer); timer = setTimeout(() => void run(), ms) }
 
   void (async () => {
     const bound = await bindUser(userId, email)
@@ -46,8 +53,9 @@ export function startSync(userId: string, email: string | undefined, hooks: Cont
   })()
 
   const unsubLocal = onLocalChange(() => schedule())
-  const online = () => schedule(0)
-  const visible = () => { if (document.visibilityState === 'visible') schedule(0) }
+  const online = () => { resetBackoff(); schedule(0) } // reconnect, or the user pressing "Sync now" / "Retry"
+  // A phone resuming may never fire `online`, so returning to the app retries straight away if the last failure was connectivity.
+  const visible = () => { if (document.visibilityState !== 'visible') return; if (wasOffline) resetBackoff(); schedule(0) }
   window.addEventListener('online', online)
   const offline = () => hooks.onStatus('offline')
   window.addEventListener('offline', offline)

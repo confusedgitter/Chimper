@@ -4,7 +4,7 @@ import { createRecord, deleteRecord, updateRecord, type Body } from '../db/recor
 import { db, type TaskRecord } from '../db/schema'
 import { saveSetting } from '../db/settingsRepo'
 import { backups } from '../db/backup'
-import { bindUser, restoreConflict, switchAccount, syncNow } from './engine'
+import { bindUser, restoreConflict, switchAccount, syncNow as syncAs } from './engine'
 import { AuthError, NetworkError, RemoteError, type PushInput, type PushResult, type Remote, type RemoteRow } from './remote'
 
 /** In-memory server mirroring push_record() semantics from the SQL migration. */
@@ -35,6 +35,7 @@ class FakeServer implements Remote {
   }
 }
 
+const syncNow = (remote: Remote) => syncAs(remote, 'u1')
 let srv: FakeServer
 beforeEach(async () => { await db.delete(); await db.open(); srv = new FakeServer() })
 
@@ -201,7 +202,7 @@ describe('error classification and propagation', () => {
     expect(s.phase).toBe('error'); expect(s.errorKind).toBe('server'); expect(s.error).toBe('upstream down')
   })
   it('validation error', async () => {
-    const r = await run(() => new RemoteError('invalid data', '22023', 400))
+    const r = await run(() => new RemoteError('invalid data', 'PGRST202', 404))
     expect(r.phase).toBe('error'); expect(r.errorKind).toBe('validation'); expect(r.error).toBe('invalid data')
   })
   it('keeps partial progress counts alongside the error (first op pushed, second fails)', async () => {
@@ -213,7 +214,7 @@ describe('error classification and propagation', () => {
     expect(r.phase).toBe('offline'); expect(r.pushed).toBe(1); expect(r.error).toBe('Failed to fetch'); expect(await db.syncQueue.count()).toBe(1)
   })
   it.each([
-    [() => new RemoteError('invalid data', '22023', 400), 'validation'],
+    [() => new RemoteError('invalid data', 'PGRST202', 404), 'validation'],
     [() => new RemoteError('upstream down', '', 503), 'server'],
     [() => new TypeError('x is not a function'), 'unknown'],
   ] as const)('connection drops mid-sync: %s keeps its own kind (%s)', async (make, kind) => {

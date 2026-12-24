@@ -16,7 +16,7 @@ describe('classifyError', () => {
     [new RemoteError('boom', 'XX000', 500), 'server'],
     [new RemoteError('slow down', '', 429), 'server'],
     [new RemoteError('bad', '22023', 400), 'validation'],
-    [new RemoteError('denied', '42501', 403), 'validation'],
+    [new RemoteError('denied', '42501', 403), 'permission'],
     [new RemoteError('weird', '', 0), 'unknown'],
     [new TypeError("Cannot read properties of undefined (reading 'x')"), 'unknown'],
     [new Error('something else'), 'unknown'],
@@ -26,7 +26,7 @@ describe('classifyError', () => {
   it.each([
     [new AuthError('x'), 'auth'],
     [new RemoteError('bad', '22023', 400), 'validation'],
-    [new RemoteError('denied', '42501', 403), 'validation'],
+    [new RemoteError('denied', '42501', 403), 'permission'],
     [new RemoteError('boom', 'XX000', 500), 'server'],
     [new TypeError('x is not a function'), 'unknown'],
     [new NetworkError('x'), 'network'],
@@ -36,6 +36,6 @@ describe('classifyError', () => {
   })
   it('maps kinds to phases', () => {
     expect(phaseFor('network')).toBe('offline'); expect(phaseFor('auth')).toBe('auth')
-    for (const k of ['server', 'validation', 'unknown'] as const) expect(phaseFor(k)).toBe('error')
+    for (const k of ['permission', 'server', 'validation', 'unknown'] as const) expect(phaseFor(k)).toBe('error')
   })
 })

@@ -11,7 +11,7 @@ vi.mock('./remote', () => ({ supabaseRemote: () => ({}) }))
 vi.mock('../db/supabase', () => ({ supabase: sb.client }))
 
 import { emitLocalChange } from '../db/events'
-import { startSync, type ControllerHooks } from './controller'
+import { retryDelay, startSync, type ControllerHooks } from './controller'
 import type { SyncResult } from './engine'
 
 const result = (phase: SyncResult['phase']): SyncResult => ({ phase, pushed: 0, pulled: 0, conflicts: 0, changedTables: [] })
@@ -62,9 +62,28 @@ describe('sync controller', () => {
     await start(); expect(sync.syncNow).toHaveBeenCalledTimes(1)
     await vi.advanceTimersByTimeAsync(4_999); expect(sync.syncNow).toHaveBeenCalledTimes(1)
     await vi.advanceTimersByTimeAsync(2); expect(sync.syncNow).toHaveBeenCalledTimes(2)
-    await vi.advanceTimersByTimeAsync(15_000); expect(sync.syncNow).toHaveBeenCalledTimes(3)
+    await vi.advanceTimersByTimeAsync(10_000); expect(sync.syncNow).toHaveBeenCalledTimes(3)
     sync.syncNow.mockResolvedValue(result('idle'))
-    await vi.advanceTimersByTimeAsync(60_000); expect(sync.syncNow.mock.calls.length).toBeGreaterThanOrEqual(4)
+    await vi.advanceTimersByTimeAsync(20_000); expect(sync.syncNow).toHaveBeenCalledTimes(4)
+    sync.syncNow.mockClear(); emitLocalChange(); await vi.advanceTimersByTimeAsync(801); expect(sync.syncNow).toHaveBeenCalledTimes(1)
+  })
+
+  it('backoff is bounded and not defeated by the 60s interval, edits or Realtime', async () => {
+    expect([0, 1, 2, 5, 6, 40].map(retryDelay)).toEqual([5_000, 10_000, 20_000, 160_000, 300_000, 300_000])
+    sync.syncNow.mockResolvedValue(result('error'))
+    await start(); await vi.advanceTimersByTimeAsync(5_000 + 10_000 + 20_000 + 40_000 + 80_000 + 160_000)
+    expect(sync.syncNow).toHaveBeenCalledTimes(7)
+    emitLocalChange(); sb.channel.on.mock.calls[0][2](); await vi.advanceTimersByTimeAsync(299_000)
+    expect(sync.syncNow).toHaveBeenCalledTimes(7) // four interval ticks passed without a request
+    await vi.advanceTimersByTimeAsync(1_000); expect(sync.syncNow).toHaveBeenCalledTimes(8)
+  })
+
+  it('reconnecting retries at once and restarts the backoff; returning to an offline app does too', async () => {
+    sync.syncNow.mockResolvedValue(result('offline'))
+    await start(); await vi.advanceTimersByTimeAsync(35_000); sync.syncNow.mockClear()
+    win.dispatchEvent(new Event('online')); await vi.advanceTimersByTimeAsync(0); expect(sync.syncNow).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(5_000); expect(sync.syncNow).toHaveBeenCalledTimes(2)
+    doc.dispatchEvent(new Event('visibilitychange')); await vi.advanceTimersByTimeAsync(0); expect(sync.syncNow).toHaveBeenCalledTimes(3)
   })
 
   it('hands the failure reason and kind to onResult unchanged', async () => {

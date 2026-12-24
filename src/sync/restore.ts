@@ -1,6 +1,7 @@
 import { saveSnapshot } from '../db/backup'
 import type { BackupRecord, ParsedBackup } from '../db/backupSchema'
 import { emitLocalChange } from '../db/events'
+import { readOwner, userWrite } from '../db/owner'
 import { db, type SyncFields } from '../db/schema'
 import { exportLocal, getMeta, SYNCED_TABLES, toData } from './engine'
 
@@ -60,6 +61,7 @@ export interface ApplyOptions { /** Must be true to restore a backup that belong
  * nothing is written (not even a snapshot).
  */
 export async function applyRestore(b: ParsedBackup, opts: ApplyOptions = {}): Promise<RestoreResult> {
+  const owner = await readOwner()
   const pre = await previewRestore(b)
   if (pre.foreignAccount && !opts.allowForeignAccount) throw new RestoreError('This backup belongs to a different account than the one signed in on this device. Confirm explicitly to restore it into the current account.')
   if (pre.add + pre.update === 0) return { added: 0, updated: 0, skipped: pre.skip }
@@ -71,7 +73,9 @@ export async function applyRestore(b: ParsedBackup, opts: ApplyOptions = {}): Pr
   const now = Date.now()
   const result: RestoreResult = { added: 0, updated: 0, skipped: 0, snapshotId: snapshotId as number }
   const names = tablesOf(b)
-  await db.transaction('rw', [...names.map(table), db.syncQueue, db.conflicts], async () => {
+  await userWrite([...names.map(table), db.syncQueue, db.conflicts], async () => {
+    const current = await readOwner() // the preview and ownership confirmation above were for this owner only
+    if (current.userId !== owner.userId || current.epoch !== owner.epoch) throw new RestoreError('The account on this device changed. Nothing was restored.')
     for (const t of names) {
       const rows = b.tables[t], locals = await table(t).bulkGet(rows.map((r) => r.id))
       for (let i = 0; i < rows.length; i++) {

@@ -6,7 +6,7 @@ IndexedDB database `chimper` (Dexie). Every synced record has `SyncFields`: `id`
 |---|---|---|
 | `settings` | `id`, `updatedAt`, `dirty` | `app` (accent, per-module enabled/nav/features/widgets), `layout:desktop`, `layout:mobile` |
 | `syncQueue` | `++seq`, `[table+recordId]`, `createdAt` | Pending ops, one coalesced op per record |
-| `meta` | `key` | `cursor` (last pulled `change_seq`), `deviceId`, `syncUserId`, `lastSyncedAt` |
+| `meta` | `key` | `cursor` (last pulled `change_seq`), `deviceId`, `syncUserId`, `ownerEpoch` (bumped on every account switch), `switching` (switch lock), `lastSyncedAt` |
 | `conflicts` | `++id`, `[table+recordId]`, `at` | Local versions that lost a conflict, restorable in Settings (Dexie v2) |
 
 Module data tables are added per module in new `version()` blocks.
@@ -42,7 +42,15 @@ Migration `supabase/migrations/0001_sync.sql` (idempotent; applied to the dedica
 
 **Client flow.** Write -> Dexie + coalesced `syncQueue` op -> debounced push in order -> pull. Triggers: local change, `online`, tab focus, 60 s timer, Realtime; backoff retry offline/error. Edits and deletes made during an in-flight push are never overwritten by its response: they stay dirty and queued for their own push, including when the server answers `lost` (the old `rev` is kept so the server compares the newer edit with its winner). A pulled row older than an unpushed local edit is ignored (push resolves it); a newer one is adopted and the local version goes to `conflicts` (restorable in Settings).
 
-**Accounts.** `meta.syncUserId/syncUserEmail` record the owner of the local data. First sign-in on a device uploads existing local data. A different account never clears anything automatically: sync pauses and a dialog offers "Back up and switch" (snapshot saved to separate IndexedDB `chimper-backups`, JSON download, then switch) or "Cancel and sign out" (nothing touched). Snapshots are listed/downloadable/deletable in Settings and never auto-deleted.
+**Stuck records.** A push rejected for the record's own content (SQLSTATE class 22 or 23, 54000/54001, or HTTP 413) is held: the op stays in `syncQueue` with `failedAt`, `error` (unindexed, no schema version) and the record stays dirty. Other records and pulls continue. It is retried after an hour, on "Retry", or as soon as the record is edited. Failures that could affect every record (network, auth, permission, any HTTP 5xx) never hold anything; the push stops there (pulls continue) and retries with backoff. So a record that alone provokes a 500 delays the ones behind it until it is edited or the server is fixed.
+
+**Retry and status.** Backoff is 5s doubling to 5 minutes; the interval, edits, focus and Realtime wait for it. Success, reconnect or "Sync now" reset it. HTTP 403 / `42501` is `permission`; 401 and `28000` are `auth`. UI wording is in `src/stores/syncStatus.ts`.
+
+**Accounts.** `meta.syncUserId/syncUserEmail` record the owner of the local data. First sign-in on a device uploads existing local data. A different account never clears anything automatically: sync pauses and a dialog offers "Back up and switch" or "Cancel and sign out" (nothing touched). Snapshots are listed/downloadable/deletable in Settings and never auto-deleted.
+
+**Account switch.** In order: (1) take the `switching` lock, which refuses local writes (it expires after 2 minutes so a killed tab cannot block saving); (2) save a running focus timer as a finished session of the outgoing account, paused time excluded; (3) save the snapshot to `chimper-backups` and read it back (table checksum, and the queue and conflict contents); (4) confirm the target account is still signed in, then in one transaction clear the data, set the new owner, bump `ownerEpoch` and release the lock. Any failure leaves the data with its owner.
+
+**Isolation rules.** A sync run is bound to `(syncUserId, ownerEpoch)` and every write it makes checks both inside the same transaction. Each request attaches the token of the run's account and is not sent if another account is signed in. A page adopts the owner (`syncUserId` and `ownerEpoch`) at start; if either changes underneath it, its writes are refused until reload (linking unowned data to the account signed in on that page does not count). A page signed in to a different account than the owner cannot write. Any new local write path must use `userWrite()` (`src/db/owner.ts`). Not covered: a tab still running an older app version.
 
 **Password reset.** Reset/confirm emails redirect to `origin + BASE_URL` (must be in Supabase Auth redirect allow-list). `PASSWORD_RECOVERY` is captured by a listener registered at module load (so the event during client init isn't missed) and opens a "Set a new password" dialog (`updateUser`).
 

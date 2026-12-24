@@ -1,4 +1,6 @@
-import { db, type ActiveFocus, type FocusSessionRecord, type GoalRecord, type HabitEntryRecord, type HabitRecord, type TaskRecord } from './schema'
+import { db, type ActiveFocus, type GoalRecord, type HabitEntryRecord, type HabitRecord, type TaskRecord } from './schema'
+import { emitLocalChange } from './events'
+import { userWrite } from './owner'
 import { createRecord, deleteRecord, putRecord, updateRecord, type Body } from './records'
 import { dateKey } from '../lib/dates'
 
@@ -48,34 +50,43 @@ export const removeGoal = (id: string) => deleteRecord('goals', id)
 // ---- Focus ----
 const ACTIVE = 'activeFocus'
 export const getActiveFocus = async () => (await db.meta.get(ACTIVE))?.value as ActiveFocus | undefined
-const setActive = (a: ActiveFocus | undefined) => (a ? db.meta.put({ key: ACTIVE, value: a }) : db.meta.delete(ACTIVE))
+/** The timer lives in `meta`; changes are guarded like any other write, so a stale page cannot touch the next account's. */
+const onTimer = (fn: (a: ActiveFocus | undefined) => ActiveFocus | undefined) => userWrite([], async () => {
+  const next = fn(await getActiveFocus())
+  if (next) await db.meta.put({ key: ACTIVE, value: next })
+})
 
-export async function startFocus(f: Pick<ActiveFocus, 'kind' | 'subject' | 'note' | 'taskId'>) {
-  if (await getActiveFocus()) return
+export const startFocus = (f: Pick<ActiveFocus, 'kind' | 'subject' | 'note' | 'taskId'>) => onTimer((a) => {
   const now = Date.now()
-  await setActive({ ...f, startedAt: now, accumulatedMs: 0, resumedAt: now })
-}
-export async function pauseFocus() {
-  const a = await getActiveFocus()
-  if (a?.resumedAt) await setActive({ ...a, accumulatedMs: a.accumulatedMs + (Date.now() - a.resumedAt), resumedAt: null })
-}
-export async function resumeFocus() {
-  const a = await getActiveFocus()
-  if (a && !a.resumedAt) await setActive({ ...a, resumedAt: Date.now() })
-}
-export const discardFocus = () => setActive(undefined)
-/** Saves the session (if at least a second was focused) and clears the timer. */
-export async function finishFocus(opts: { completeTask?: boolean } = {}) {
+  return a ? undefined : { ...f, startedAt: now, accumulatedMs: 0, resumedAt: now }
+})
+export const pauseFocus = () => onTimer((a) => (a?.resumedAt ? { ...a, accumulatedMs: a.accumulatedMs + (Date.now() - a.resumedAt), resumedAt: null } : undefined))
+export const resumeFocus = () => onTimer((a) => (a && !a.resumedAt ? { ...a, resumedAt: Date.now() } : undefined))
+export const discardFocus = () => userWrite([], () => db.meta.delete(ACTIVE))
+
+/**
+ * Ends the running timer and saves its session (paused time excluded; under a second is dropped). Must run inside a
+ * transaction over meta, focus_sessions and syncQueue. No guard here: an account switch uses it while writes are locked.
+ */
+export async function closeFocus(now: number): Promise<ActiveFocus | undefined> {
   const a = await getActiveFocus()
   if (!a) return
-  const now = Date.now()
+  await db.meta.delete(ACTIVE)
   const ms = a.accumulatedMs + (a.resumedAt ? now - a.resumedAt : 0)
-  await setActive(undefined)
-  if (ms < 1000) return
-  await createRecord<FocusSessionRecord>('focus_sessions', {
-    kind: a.kind, subject: a.subject, note: a.note, taskId: a.taskId,
-    date: dateKey(new Date(a.startedAt)), startedAt: a.startedAt, endedAt: now, durationSec: Math.round(ms / 1000),
-  })
+  if (ms >= 1000) {
+    const id = crypto.randomUUID()
+    await db.focus_sessions.put({
+      id, createdAt: now, updatedAt: now, version: 1, dirty: 1, kind: a.kind, subject: a.subject, note: a.note, taskId: a.taskId,
+      date: dateKey(new Date(a.startedAt)), startedAt: a.startedAt, endedAt: now, durationSec: Math.round(ms / 1000),
+    })
+    await db.syncQueue.add({ table: 'focus_sessions', recordId: id, op: 'put', createdAt: now })
+  }
+  return a
+}
+export async function finishFocus(opts: { completeTask?: boolean } = {}) {
+  const a = await userWrite([db.focus_sessions, db.syncQueue], () => closeFocus(Date.now()))
+  if (!a) return
+  emitLocalChange()
   if (opts.completeTask && a.taskId) {
     const t = await db.tasks.get(a.taskId)
     if (t && !t.deletedAt) await setTaskDone(t, true, dateKey())

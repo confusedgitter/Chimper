@@ -1,11 +1,18 @@
+import { useEffect, useState } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
 import { AlertTriangle, X } from 'lucide-react'
+import { isPageStale, onPageOwnerChange } from '../db/owner'
 import { useStorage } from '../stores/storage'
 import { Button } from '../design/ui'
 
 /** Non-blocking notices. Nothing here reloads the page by itself: the user chooses when. */
 export function StorageBanner() {
   const { blocked, staleConnection, writeFailure, possiblyWiped, dismissWriteFailure, dismissWiped } = useStorage()
+  const [adoption, setAdoption] = useState(0)
+  useEffect(() => onPageOwnerChange(() => setAdoption((n) => n + 1)), [])
+  const oldAccount = useLiveQuery(isPageStale, [adoption], false)
   const notes: { key: string; text: string; action?: React.ReactNode; dismiss?: () => void }[] = []
+  if (oldAccount) notes.push({ key: 'account', text: 'This device switched accounts, so this page has paused saving. Reload to continue.', action: <Button onClick={() => window.location.reload()}>Reload</Button> })
   if (staleConnection) notes.push({ key: 'stale', text: 'Chimper was updated in another tab or window, so this one has paused saving. Reload to continue.', action: <Button onClick={() => window.location.reload()}>Reload</Button> })
   if (blocked) notes.push({ key: 'blocked', text: 'A Chimper update is waiting. Close other Chimper tabs or windows to finish it.' })
   if (writeFailure) notes.push({ key: 'write', text: `Couldn’t save your last change. ${writeFailure.message}`, dismiss: dismissWriteFailure })

@@ -1,7 +1,11 @@
-import { saveSnapshot, type LocalExport } from '../db/backup'
-import { checksumOf, countsOf } from '../db/backupSchema'
-import { db, type SyncFields } from '../db/schema'
-import { classifyError, phaseFor, type ErrorKind } from './errors'
+import type { Table } from 'dexie'
+import { backups, saveSnapshot, type LocalExport } from '../db/backup'
+import { canonicalJson, checksumOf, countsOf } from '../db/backupSchema'
+import { emitLocalChange } from '../db/events'
+import { activeSwitch, claimPage, pageSession, readOwner, SWITCH_LOCK, userWrite, type Owner } from '../db/owner'
+import { closeFocus } from '../db/productivityRepo'
+import { db, type SyncFields, type SyncOp } from '../db/schema'
+import { AccountChangedError, classifyError, isRecordError, phaseFor, type ErrorKind } from './errors'
 import type { Remote, RemoteRow } from './remote'
 
 /** Dexie tables that sync. Add module tables here as they are created. */
@@ -22,6 +26,18 @@ export async function deviceId(): Promise<string> {
   let id = await getMeta<string>('deviceId')
   if (!id) { id = crypto.randomUUID(); await setMeta('deviceId', id) }
   return id
+}
+
+async function assertOwner(o: Owner) {
+  const now = await readOwner()
+  if (now.userId !== o.userId || now.epoch !== o.epoch || await activeSwitch()) throw new AccountChangedError()
+}
+/** The only way a sync run may write: owner check and writes share one transaction, so an account switch lands before or after, never between. */
+const ownedWrite = (o: Owner, tables: Table[], fn: () => Promise<unknown>) =>
+  db.transaction('rw', [...tables, db.meta], async () => { await assertOwner(o); await fn() })
+const setUser = async (userId: string, email?: string) => {
+  await setMeta('syncUserId', userId)
+  if (email) await setMeta('syncUserEmail', email); else await db.meta.delete('syncUserEmail')
 }
 
 export interface ForeignAccount { prevUserId: string; prevEmail?: string; unsynced: number }
@@ -48,71 +64,119 @@ const countUnsynced = async () => { let n = 0; for (const t of SYNCED_TABLES) n 
  *    (see switchAccount).
  */
 export async function bindUser(userId: string, email?: string): Promise<'ok' | ForeignAccount> {
-  const prev = await getMeta<string>('syncUserId')
-  if (prev === userId) { if (email) await setMeta('syncUserEmail', email); return 'ok' }
-  if (prev) return { prevUserId: prev, prevEmail: await getMeta<string>('syncUserEmail'), unsynced: await countUnsynced() }
-  // Fresh device-to-account link: queue everything local for upload.
-  const now = Date.now()
-  for (const t of SYNCED_TABLES) {
-    const all = await table(t).toArray()
-    await db.transaction('rw', table(t), db.syncQueue, async () => {
-      for (const r of all) {
-        await table(t).update(r.id, { dirty: 1 })
-        await db.syncQueue.where('[table+recordId]').equals([t, r.id]).delete()
-        await db.syncQueue.add({ table: t, recordId: r.id, op: 'put', createdAt: now })
-      }
-    })
-  }
-  await setMeta('syncUserId', userId); if (email) await setMeta('syncUserEmail', email)
-  return 'ok'
+  const result = await db.transaction('rw', [...SYNCED_TABLES.map(table), db.syncQueue, db.meta], async (): Promise<'ok' | ForeignAccount> => {
+    const prev = await getMeta<string>('syncUserId')
+    if (prev === userId) { if (email) await setMeta('syncUserEmail', email); return 'ok' }
+    if (prev) return { prevUserId: prev, prevEmail: await getMeta<string>('syncUserEmail'), unsynced: await countUnsynced() }
+    // Fresh device-to-account link: queue everything local for upload.
+    const now = Date.now()
+    for (const t of SYNCED_TABLES) for (const r of await table(t).toArray()) {
+      await table(t).update(r.id, { dirty: 1 })
+      await db.syncQueue.where('[table+recordId]').equals([t, r.id]).delete()
+      await db.syncQueue.add({ table: t, recordId: r.id, op: 'put', createdAt: now })
+    }
+    await setUser(userId, email) // the data itself is unchanged, so the epoch stays
+    return 'ok'
+  })
+  if (result === 'ok') await claimPage(userId)
+  return result
 }
+
+/** Reads the stored snapshot back: nothing is cleared on the strength of a write that did not keep everything. */
+async function verifySnapshot(id: number, exp: LocalExport) {
+  const p = (await backups.snapshots.get(id))?.payload
+  const same = (a: unknown, b: unknown) => canonicalJson(a) === canonicalJson(b)
+  if (!p || p.userId !== exp.userId || p.checksum !== exp.checksum || await checksumOf(p.tables) !== exp.checksum
+    || !same(p.pendingQueue, exp.pendingQueue) || !same(p.conflicts, exp.conflicts))
+    throw new Error('The backup could not be verified. Nothing was cleared.')
+}
+
+const targetChanged = () => new Error('The signed-in account changed during the switch. Nothing was cleared and the backup was kept. Check which account you are signed in to, then try again.')
 
 /**
- * User-confirmed switch to a different account. Always preserves the previous account's local data in the
- * separate backup database first (never skipped); only then is the working copy cleared. Returns the export
- * so the UI can offer a file download too.
+ * User-confirmed switch to a different account. Order: lock out writes, save any running focus timer, back up the outgoing
+ * account to the separate backup database and verify it, then clear and change owner in one transaction. Any failure
+ * releases the lock and leaves the data with its owner. Returns the export so the UI can offer a file download too, or
+ * null if this account already owns the data (e.g. confirmed in another tab).
  */
-export async function switchAccount(userId: string, email?: string): Promise<LocalExport> {
-  const exp = await exportLocal()
-  await saveSnapshot({ createdAt: Date.now(), reason: 'account-switch', userId: exp.userId, email: exp.email, unsynced: await countUnsynced(), payload: exp })
-  await db.transaction('rw', [...SYNCED_TABLES.map(table), db.syncQueue, db.conflicts, db.meta], async () => {
-    for (const t of SYNCED_TABLES) await table(t).clear()
-    await db.syncQueue.clear(); await db.conflicts.clear(); await db.meta.delete('cursor'); await db.meta.delete('lastSyncedAt')
+export async function switchAccount(userId: string, email?: string, stillSignedIn?: () => Promise<boolean>): Promise<LocalExport | null> {
+  const token = crypto.randomUUID()
+  const from = await db.transaction('rw', db.meta, async () => {
+    const o = await readOwner()
+    if (o.userId === userId) return null
+    if (await activeSwitch()) throw new Error('Another tab or window is already switching accounts.')
+    await setMeta(SWITCH_LOCK, { token, at: Date.now() })
+    return o
   })
-  await setMeta('syncUserId', userId); if (email) await setMeta('syncUserEmail', email)
-  return exp
+  if (!from) return null
+  const mine = async () => (await activeSwitch())?.token === token
+  try {
+    await db.transaction('rw', db.meta, db.focus_sessions, db.syncQueue, async () => { if (await mine()) await closeFocus(Date.now()) })
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const exp = await exportLocal()
+      const id = await saveSnapshot({ createdAt: Date.now(), reason: 'account-switch', userId: exp.userId, email: exp.email, unsynced: await countUnsynced(), payload: exp })
+      await verifySnapshot(id as number, exp)
+      if (stillSignedIn && !await stillSignedIn()) throw targetChanged()
+      const lastSeq = (exp.pendingQueue.at(-1) as SyncOp | undefined)?.seq ?? 0
+      const cleared = await db.transaction('rw', [...SYNCED_TABLES.map(table), db.syncQueue, db.conflicts, db.meta], async () => {
+        const now = await readOwner()
+        // Read synchronously inside the clearing transaction: the last moment at which the target can still be withdrawn.
+        if (pageSession() !== undefined && pageSession() !== userId) throw targetChanged()
+        if (!await mine() || now.userId !== from.userId || now.epoch !== from.epoch) throw new Error('The account switch was interrupted. Nothing was cleared.')
+        // Second line of defence behind the lock: an edit newer than the backup means back up again, never clear it.
+        if (await db.syncQueue.where('seq').above(lastSeq).count()) return false
+        for (const t of SYNCED_TABLES) await table(t).clear()
+        await db.syncQueue.clear(); await db.conflicts.clear()
+        for (const k of ['cursor', 'lastSyncedAt', 'activeFocus', SWITCH_LOCK]) await db.meta.delete(k)
+        await setUser(userId, email); await setMeta('ownerEpoch', from.epoch + 1)
+        return true
+      })
+      if (cleared) { running = null; return exp } // later syncs must not wait for, or share the result of, a run of the old account
+    }
+    throw new Error('Data kept changing during the backup. Nothing was cleared.')
+  } finally {
+    await db.transaction('rw', db.meta, async () => { if (await mine()) await db.meta.delete(SWITCH_LOCK) })
+  }
 }
 
-let running: Promise<SyncResult> | null = null
-let again = false
+interface Run { userId: string; again: boolean; result?: Promise<SyncResult> }
+let running: Run | null = null
 
-/** Push the queue then pull remote changes. Overlapping calls coalesce into one extra pass. */
-export function syncNow(remote: Remote): Promise<SyncResult> {
-  if (running) { again = true; return running }
-  running = (async () => {
+/** Push the queue then pull remote changes for `userId`. Overlapping calls for the same account coalesce into one extra pass. */
+export function syncNow(remote: Remote, userId: string): Promise<SyncResult> {
+  if (running?.result && running.userId === userId) { running.again = true; return running.result }
+  const run: Run = { userId, again: false }
+  running = run
+  return run.result = (async () => {
     let total: SyncResult = { phase: 'idle', pushed: 0, pulled: 0, conflicts: 0, changedTables: [] }
     try {
       do {
-        again = false
-        const r = await pass(remote)
+        run.again = false
+        const r = await pass(remote, userId)
         total = { ...total, phase: r.phase, pushed: total.pushed + r.pushed, pulled: total.pulled + r.pulled,
           conflicts: total.conflicts + r.conflicts, changedTables: [...new Set([...total.changedTables, ...r.changedTables])] }
         if (r.phase !== 'idle') { total = { ...total, error: r.error, errorKind: r.errorKind }; break } // keep why it stopped
-      } while (again)
+      } while (run.again)
       return total
-    } finally { running = null }
+    } finally { if (running === run) running = null }
   })()
-  return running
 }
 
-async function pass(remote: Remote): Promise<SyncResult> {
+async function pass(remote: Remote, userId: string): Promise<SyncResult> {
   const out: SyncResult = { phase: 'idle', pushed: 0, pulled: 0, conflicts: 0, changedTables: [] }
   try {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return { ...out, phase: 'offline', errorKind: 'network', error: 'No internet connection' }
-    const dev = await deviceId()
-    await push(remote, dev, out)
-    await pull(remote, out)
-    await setMeta('lastSyncedAt', Date.now())
+    const dev = await deviceId(), owner = await readOwner()
+    if (owner.userId !== userId) throw new AccountChangedError()
+    let pushFailure: { e: unknown } | undefined
+    try { await push(remote, dev, owner, out) } catch (e) {
+      // A record that cannot be pushed must not stop downloads. Without a connection, session or owner there is nothing to try.
+      if (e instanceof AccountChangedError || ['network', 'auth'].includes(classifyError(e))) throw e
+      pushFailure = { e }
+    }
+    await pull(remote, owner, out)
+    if (pushFailure) throw pushFailure.e
+    await ownedWrite(owner, [], () => setMeta('lastSyncedAt', Date.now()))
     return out
   } catch (e) {
     const errorKind = classifyError(e)
@@ -120,17 +184,35 @@ async function pass(remote: Remote): Promise<SyncResult> {
   }
 }
 
-async function push(remote: Remote, dev: string, out: SyncResult) {
-  // Queue is processed in order; a failure stops the pass and leaves the rest queued.
+/** Held records are tried again on their own after this long (or at once when the user asks). */
+export const HELD_RETRY_MS = 60 * 60_000
+const isDue = (o: SyncOp) => !o.failedAt || Date.now() - o.failedAt >= HELD_RETRY_MS
+export const heldOps = () => db.syncQueue.filter((o) => !!o.failedAt).toArray()
+export const retryHeld = async () => {
+  await userWrite([db.syncQueue], () => db.syncQueue.toCollection().modify((o) => { delete o.failedAt; delete o.error }))
+  emitLocalChange()
+}
+
+async function push(remote: Remote, dev: string, owner: Owner, out: SyncResult) {
+  // Queue is processed in order. A record that fails on its own is held back; any other failure stops the push and leaves the rest queued.
   for (;;) {
-    const op = await db.syncQueue.orderBy('seq').first()
+    const op = await db.syncQueue.orderBy('seq').filter(isDue).first()
+    const rec = op && (SYNCED_TABLES as readonly string[]).includes(op.table) ? await table(op.table).get(op.recordId) : undefined
+    await assertOwner(owner) // after the reads: still the owner now means both reads were this account's data
     if (!op) return
-    const rec = (SYNCED_TABLES as readonly string[]).includes(op.table) ? await table(op.table).get(op.recordId) : undefined
-    if (!rec) { await db.syncQueue.delete(op.seq!); continue }
-    const res = await remote.push({
-      table: op.table, id: rec.id, data: toData(rec), updatedAt: rec.updatedAt, deletedAt: rec.deletedAt, baseRev: rec.rev,
-    }, dev)
-    await db.transaction('rw', table(op.table), db.syncQueue, db.conflicts, async () => {
+    if (!rec) { await ownedWrite(owner, [db.syncQueue], () => db.syncQueue.delete(op.seq!)); continue }
+    let res: Awaited<ReturnType<Remote['push']>>
+    try {
+      res = await remote.push({
+        table: op.table, id: rec.id, data: toData(rec), updatedAt: rec.updatedAt, deletedAt: rec.deletedAt, baseRev: rec.rev,
+      }, dev)
+    } catch (e) {
+      // Anything not clearly caused by this record (including HTTP 500) may affect every record: keep the queue as it is.
+      if (!isRecordError(e)) throw e
+      await ownedWrite(owner, [db.syncQueue], () => db.syncQueue.update(op.seq!, { failedAt: Date.now(), error: (e as Error).message }))
+      continue
+    }
+    await ownedWrite(owner, [table(op.table), db.syncQueue, db.conflicts], async () => {
       const cur = await table(op.table).get(op.recordId)
       const changedMeanwhile = !cur || cur.updatedAt !== rec.updatedAt || cur.version !== rec.version
       if (changedMeanwhile) {
@@ -165,14 +247,15 @@ async function applyRemote(tableName: string, row: RemoteRow) {
   await table(tableName).put(rec)
 }
 
-async function pull(remote: Remote, out: SyncResult) {
+async function pull(remote: Remote, owner: Owner, out: SyncResult) {
   let cursor = (await getMeta<number>('cursor')) ?? 0
+  await assertOwner(owner)
   for (;;) {
     const rows = await remote.pull(cursor, 500)
     if (!rows.length) return
     for (const row of rows) {
       if (!(SYNCED_TABLES as readonly string[]).includes(row.table_name)) continue
-      await db.transaction('rw', table(row.table_name), db.syncQueue, db.conflicts, async () => {
+      await ownedWrite(owner, [table(row.table_name), db.syncQueue, db.conflicts], async () => {
         const local = await table(row.table_name).get(row.id)
         if (local && (local.rev ?? 0) >= row.rev) return // already have it (e.g. our own push echo)
         if (local?.dirty) {
@@ -187,7 +270,7 @@ async function pull(remote: Remote, out: SyncResult) {
       })
     }
     cursor = rows[rows.length - 1].change_seq
-    await setMeta('cursor', cursor)
+    await ownedWrite(owner, [], () => setMeta('cursor', cursor))
     if (rows.length < 500) return
   }
 }
@@ -197,7 +280,8 @@ export async function restoreConflict(id: number): Promise<void> {
   const c = await db.conflicts.get(id)
   if (!c) return
   const now = Date.now()
-  await db.transaction('rw', table(c.table), db.syncQueue, db.conflicts, async () => {
+  await userWrite([table(c.table), db.syncQueue, db.conflicts], async () => {
+    if (!(await db.conflicts.get(id))) return // cleared by an account switch (or already restored) since it was read
     const prev = await table(c.table).get(c.recordId)
     await table(c.table).put({ ...c.data, id: c.recordId, createdAt: prev?.createdAt ?? now, updatedAt: now, deletedAt: c.deletedAt,
       version: (prev?.version ?? 0) + 1, dirty: 1, rev: prev?.rev } as unknown as Rec)
@@ -206,4 +290,4 @@ export async function restoreConflict(id: number): Promise<void> {
     await db.conflicts.delete(id)
   })
 }
-export const dismissConflict = (id: number) => db.conflicts.delete(id)
+export const dismissConflict = (id: number) => userWrite([db.conflicts], () => db.conflicts.delete(id))

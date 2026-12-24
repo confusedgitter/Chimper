@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AuthDialogs } from './app/AuthDialogs'
 import { StorageErrorScreen } from './app/StorageErrorScreen'
 import { classifyStorageError, installDbGuards, openDatabase } from './db/health'
+import { adoptOwner } from './db/owner'
 import { useStorage } from './stores/storage'
 import { Shell } from './app/Shell'
 import { Dashboard } from './dashboard/Dashboard'
@@ -25,6 +26,7 @@ export default function App() {
     try {
       const r = await openDatabase()
       if (!r.ok) { st.setOpenFailure({ kind: r.kind, message: r.message }); return }
+      await adoptOwner() // before hydrating: anything this page shows or saves belongs to this data generation
       await hydrate()
       await st.runWipeCheck() // hint only; runs before sync can repopulate anything
       await useAuth.getState().init(); initSync()

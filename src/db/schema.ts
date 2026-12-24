@@ -13,7 +13,12 @@ export interface SyncFields {
 }
 
 export interface SettingsRecord extends SyncFields { value: unknown }
-export interface SyncOp { seq?: number; table: string; recordId: string; op: 'put' | 'delete'; createdAt: number }
+export interface SyncOp {
+  seq?: number; table: string; recordId: string; op: 'put' | 'delete'; createdAt: number
+  /** Set together by the sync engine when the op is held back: it stays queued but no longer stops the others, and a later
+   * edit of the record replaces the op. Not indexed, so no schema version. */
+  failedAt?: number; error?: string
+}
 /** A local version that lost a conflict, kept so the user can restore it. */
 export interface ConflictRecord { id?: number; table: string; recordId: string; data: Record<string, unknown>; updatedAt: number; deletedAt?: number; at: number }
 export type TaskContext = 'general' | 'study' | 'work' | 'personal'

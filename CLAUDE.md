@@ -39,3 +39,6 @@ Add to `MODULES`, add tables in a new Dexie `version()`, add the table to `SYNCE
 ## Batch 6B (storage safety, backup/restore)
 - Backup file format + validation: `src/db/backupSchema.ts` (pure). Restore: `src/sync/restore.ts` is merge-only (never deletes; newer-wins; displaced local to `conflicts`; pre-restore snapshot; one transaction). Format and rules are in `docs/DATABASE.md`. Never add a replace-everything mode without asking.
 - `src/db/health.ts` classifies IndexedDB failures; `src/stores/storage.ts` holds status for `StorageErrorScreen`, `StorageBanner`, `DataPanel` (Settings). Write paths (`records.ts`, `settingsRepo.ts`) report failures via `reportWriteFailure` and still rethrow.
+
+## Account isolation
+- Every local write of account data goes through `userWrite()` in `src/db/owner.ts` (module records via `records.ts` already do). Sync writes use `ownedWrite()` in `engine.ts`. Never write account data outside these; `ownerEpoch` rules are in `docs/DATABASE.md`.

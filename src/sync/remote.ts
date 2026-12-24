@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { AuthError, NetworkError, RemoteError, looksLikeFetchFailure } from './errors'
+import { AccountChangedError, AuthError, NetworkError, RemoteError, classifyError, looksLikeFetchFailure } from './errors'
 
 export { AuthError, NetworkError, RemoteError }
 
@@ -19,19 +19,29 @@ export interface Remote {
   pull(afterSeq: number, limit: number): Promise<RemoteRow[]>
 }
 
-export function supabaseRemote(sb: SupabaseClient): Remote {
+/** Every request is pinned to `userId`: its token is checked and attached here, so a session change can never redirect it to another account. */
+export function supabaseRemote(sb: SupabaseClient, userId: string): Remote {
+  const bearer = async () => {
+    const { data: { session }, error } = await sb.auth.getSession()
+    if (session) {
+      if (session.user.id !== userId) throw new AccountChangedError()
+      return `Bearer ${session.access_token}`
+    }
+    const e = error && toError(error, error.status) // e.g. offline while the expired token needed a refresh
+    throw e && ['network', 'server'].includes(classifyError(e)) ? e : new AuthError(error?.message ?? 'Not signed in')
+  }
   return {
     async push(i, deviceId) {
       const { data, error, status } = await sb.rpc('push_record', {
         p_table: i.table, p_id: i.id, p_data: i.data, p_updated_at: i.updatedAt,
         p_deleted_at: i.deletedAt ?? null, p_base_rev: i.baseRev ?? null, p_device: deviceId,
-      })
+      }).setHeader('Authorization', await bearer())
       if (error) throw toError(error, status)
       return data as PushResult
     },
     async pull(afterSeq, limit) {
       const { data, error, status } = await sb.from('records').select('table_name,id,data,client_updated_at,deleted_at,rev,change_seq')
-        .gt('change_seq', afterSeq).order('change_seq', { ascending: true }).limit(limit)
+        .gt('change_seq', afterSeq).order('change_seq', { ascending: true }).limit(limit).setHeader('Authorization', await bearer())
       if (error) throw toError(error, status)
       return (data ?? []) as RemoteRow[]
     },

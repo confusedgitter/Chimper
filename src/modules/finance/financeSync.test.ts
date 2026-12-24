@@ -3,9 +3,11 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { db } from '../../db/schema'
 import { backups } from '../../db/backup'
 import { addSavingsGoal, addTransaction, contribute, removeContribution, setBudget } from '../../db/financeRepo'
-import { SYNCED_TABLES, bindUser, exportLocal, switchAccount, syncNow } from '../../sync/engine'
+import { SYNCED_TABLES, bindUser, exportLocal, switchAccount, syncNow as syncAs } from '../../sync/engine'
 import type { PushInput, PushResult, Remote, RemoteRow } from '../../sync/remote'
 import { goalProgress } from './logic'
+
+const syncNow = (r: Parameters<typeof syncAs>[0]) => syncAs(r, 'u1')
 
 /** Minimal in-memory server with push_record() semantics (same shape as the engine tests' fake). Not a real Supabase. */
 class FakeServer implements Remote {
@@ -98,7 +100,7 @@ describe('finance sync (fake remote; not real multi-device or account verificati
     expect((exp.tables.finance_savings_contributions as { id: string; deletedAt?: number }[]).find((x) => x.id === c2.id)!.deletedAt).toBeTruthy()
     expect(exp.pendingQueue.length).toBeGreaterThanOrEqual(5)
 
-    const before = await switchAccount('u2', 'b@x.com') // backs up first, then clears
+    const before = (await switchAccount('u2', 'b@x.com'))! // backs up first, then clears
     expect(before.tables.finance_savings_contributions).toHaveLength(2)
     const [snap] = await backups.snapshots.toArray()
     expect(snap.reason).toBe('account-switch')

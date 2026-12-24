@@ -15,7 +15,7 @@ const input = 'min-h-11 w-full rounded-xl bg-white/10 px-3 text-sm outline-none 
 /** Shown when the signed-in account differs from the one this device's data belongs to. Nothing is cleared until confirmed. */
 function SwitchDialog() {
   const foreign = useSync((s) => s.foreign)
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState(false), [failed, setFailed] = useState<string | null>(null)
   if (!foreign) return null
   const prev = foreign.prevEmail ?? 'another account'
   return (
@@ -26,8 +26,12 @@ function SwitchDialog() {
         {foreign.unsynced > 0 && <> <strong>{foreign.unsynced} item(s) from {prev} haven’t synced yet</strong> and exist only on this device.</>}
       </p>
       <p className="mb-4 text-sm text-ink-dim">Switching saves a backup of the current local data first (kept on this device and downloaded as a file), then loads {foreign.newEmail ?? 'the new account'}’s data.</p>
+      {failed && <p role="alert" className="mb-3 text-sm text-accent">Couldn’t switch: {failed}</p>}
       <div className="flex flex-col gap-2">
-        <Button variant="primary" disabled={busy} onClick={async () => { setBusy(true); const exp = await confirmAccountSwitch(); if (exp) downloadJson(exp); setBusy(false) }}>
+        <Button variant="primary" disabled={busy} onClick={async () => {
+          setBusy(true); setFailed(null)
+          try { const exp = await confirmAccountSwitch(); if (exp) downloadJson(exp) } catch (e) { setFailed((e as Error).message) } finally { setBusy(false) }
+        }}>
           <Download size={16} /> Back up and switch account
         </Button>
         <Button disabled={busy} onClick={() => void declineAccountSwitch()}>Cancel and sign out (keep local data)</Button>

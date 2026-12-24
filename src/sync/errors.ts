@@ -3,13 +3,16 @@
  * The kind drives the phase: network -> 'offline', auth -> 'auth', everything else -> 'error'. Queued data is
  * never touched by classification.
  */
-export type ErrorKind = 'network' | 'auth' | 'server' | 'validation' | 'unknown'
+export type ErrorKind = 'network' | 'auth' | 'permission' | 'server' | 'validation' | 'unknown'
 
 /** Session missing/expired/rejected: the user must sign in again. */
 export class AuthError extends Error {}
 
 /** Transport-level failure: no complete HTTP response was received (offline, DNS, dropped connection, timeout). */
 export class NetworkError extends Error {}
+
+/** The account this work started for is no longer the active one. Its result must be dropped, never applied. */
+export class AccountChangedError extends Error { constructor(message = 'The account changed while syncing') { super(message) } }
 
 /** The server answered with an error. `status` is the HTTP status (0 if unknown), `code` the Postgres/PostgREST code. */
 export class RemoteError extends Error {
@@ -37,11 +40,18 @@ export function classifyError(e: unknown): ErrorKind {
   if (e instanceof RemoteError) {
     if (e.status === 0 && !e.code && looksLikeFetchFailure(e.message)) return 'network'
     if (e.status >= 500 || e.status === 408 || e.status === 429 || /^(08|53|57|XX)/.test(e.code)) return 'server'
+    if (e.status === 403 || e.code === '42501') return 'permission'
     if ((e.status >= 400 && e.status < 500) || /^(22|23|42|PGRST)/.test(e.code)) return 'validation'
     return 'unknown'
   }
   if (e instanceof Error && looksLikeFetchFailure(e.message)) return 'network'
   return 'unknown'
 }
+
+/**
+ * Failures caused by this record's own content (bad value, broken constraint, too large): retrying it unchanged cannot work.
+ * Deliberately narrow: anything that could hit every record (missing function, permissions, outage) must not match.
+ */
+export const isRecordError = (e: unknown) => e instanceof RemoteError && (/^(22|23)|^5400[01]$/.test(e.code) || e.status === 413)
 
 export const phaseFor = (kind: ErrorKind): 'offline' | 'auth' | 'error' => (kind === 'network' ? 'offline' : kind === 'auth' ? 'auth' : 'error')

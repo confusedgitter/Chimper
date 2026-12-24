@@ -4,19 +4,21 @@ import { LogOut, RefreshCw } from 'lucide-react'
 import { deleteSnapshot, listSnapshots } from '../db/backup'
 import { db } from '../db/schema'
 import { downloadJson } from '../lib/download'
-import { dismissConflict, restoreConflict } from '../sync/engine'
+import { dismissConflict, heldOps, restoreConflict, retryHeld } from '../sync/engine'
 import { useAuth } from '../stores/auth'
 import { useSync } from '../stores/sync'
+import { syncStatus } from '../stores/syncStatus'
 import { Button, Glass } from '../design/ui'
 
 const input = 'min-h-11 w-full rounded-xl bg-white/10 px-3 text-sm outline-none focus:ring-2 focus:ring-accent'
 
 export function AccountPanel() {
   const { configured, session, signIn, signUp, signOut, resetPassword } = useAuth()
-  const { state, error, lastSyncedAt } = useSync()
+  const { state, error, errorKind, lastSyncedAt } = useSync()
   const conflicts = useLiveQuery(() => db.conflicts.orderBy('at').reverse().toArray(), [], [])
   const snaps = useLiveQuery(() => listSnapshots(), [], [])
   const pending = useLiveQuery(() => db.syncQueue.count(), [], 0)
+  const held = useLiveQuery(heldOps, [], [])
   const [email, setEmail] = useState(''), [password, setPassword] = useState('')
   const [mode, setMode] = useState<'in' | 'up'>('in')
   const [msg, setMsg] = useState<string | null>(null), [busy, setBusy] = useState(false)
@@ -36,7 +38,7 @@ export function AccountPanel() {
           <div className="flex flex-col gap-3">
             <div className="text-sm"><div className="font-medium">{session.user.email}</div>
               <div className="text-xs text-ink-dim">
-                {state === 'syncing' ? 'Syncing…' : state === 'offline' ? 'Offline: changes are queued' : state === 'error' ? `Sync problem: ${error}` : state === 'auth' ? 'Session expired: sign in again' : 'Up to date'}
+                {syncStatus({ state, errorKind, error, pending, held: held.length }).detail}
                 {' · '}{pending} pending{lastSyncedAt ? ` · last sync ${new Date(lastSyncedAt).toLocaleTimeString()}` : ''}
               </div></div>
             <div className="flex flex-wrap gap-2">
@@ -56,6 +58,14 @@ export function AccountPanel() {
               {mode === 'in' && <Button type="button" disabled={!email} onClick={async () => setMsg(await resetPassword(email))}>Forgot password</Button>}
             </div>
           </form>
+        )}
+        {held.length > 0 && (
+          <div className="mt-4 border-t border-white/10 pt-3" role="status">
+            <h3 className="mb-1 text-xs tracking-wider text-ink-faint uppercase">Couldn’t upload ({held.length})</h3>
+            <p className="mb-2 text-xs text-ink-dim">These changes are kept on this device and in your backups. Editing the item tries again, or retry now.</p>
+            {held.map((o) => <div key={o.seq} className="py-1 text-sm break-words">{o.table}/{o.recordId} <span className="text-xs text-ink-faint">· {o.error}</span></div>)}
+            {session && <Button className="mt-1" onClick={() => void retryHeld().then(() => window.dispatchEvent(new Event('online')))}><RefreshCw size={16} /> Retry</Button>}
+          </div>
         )}
         {snaps.length > 0 && (
           <div className="mt-4 border-t border-white/10 pt-3">
