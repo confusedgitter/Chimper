@@ -24,8 +24,7 @@ export function Welcome() {
           {step === 0 && (
             <>
               <img src="/favicon.svg" alt="" className="mb-6 size-16 rounded-2xl shadow-lg" />
-              <p className="eyebrow mb-2">Your life. Your system. Your rules.</p>
-              <h1 className="font-display mb-4 text-4xl leading-tight md:text-5xl">Welcome to Chimper</h1>
+              <h1 className="mb-4 text-4xl leading-tight md:text-5xl">Welcome to Chimper</h1>
               <p className="mb-6 text-ink-dim">One calm place for your tasks, habits, money, focus and projects. Everything below takes less than a minute, and you can change all of it later.</p>
               <ul className="space-y-3">
                 {[
@@ -44,7 +43,7 @@ export function Welcome() {
           {step === 1 && (
             <>
               <p className="eyebrow mb-2">Step 2 of {STEPS}</p>
-              <h1 className="font-display mb-2 text-3xl md:text-4xl">What do you want to use?</h1>
+              <h1 className="mb-2 text-3xl md:text-4xl">What do you want to use?</h1>
               <p className="mb-5 text-sm text-ink-dim">Pick the modules you want on your dashboard and in the menu.</p>
               <div className="glass divide-y divide-white/8 rounded-3xl px-4">
                 {ready.map((m) => (
@@ -61,7 +60,7 @@ export function Welcome() {
           {step === 2 && (
             <>
               <p className="eyebrow mb-2">Step 3 of {STEPS}</p>
-              <h1 className="font-display mb-2 text-3xl md:text-4xl">Pick your colour</h1>
+              <h1 className="mb-2 text-3xl md:text-4xl">Pick your colour</h1>
               <p className="mb-5 text-sm text-ink-dim">Chimper stays plum and glass. Your accent colours the highlights.</p>
               <div className="grid grid-cols-2 gap-3">
                 {(Object.keys(ACCENTS) as Accent[]).map((a) => (

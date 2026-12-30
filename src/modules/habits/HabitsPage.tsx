@@ -44,7 +44,7 @@ function HabitsView() {
   return (
     <>
       <Glass className="mb-3 flex items-center gap-4 p-4">
-        <div className="text-3xl font-semibold">{doneToday}<span className="text-lg text-ink-dim">/{dueToday.length}</span></div>
+        <div className="stat text-3xl">{doneToday}<span className="text-lg text-ink-dim">/{dueToday.length}</span></div>
         <div className="flex-1"><div className="text-sm text-ink-dim">habits done today</div><Progress value={dueToday.length ? doneToday / dueToday.length : 0} className="mt-2" /></div>
         <Button variant="primary" onClick={() => setEdit('new')}><Plus size={16} /><span className="hidden sm:inline">New habit</span></Button>
       </Glass>

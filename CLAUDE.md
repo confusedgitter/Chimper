@@ -51,3 +51,7 @@ Add to `MODULES`, add tables in a new Dexie `version()`, add the table to `SYNCE
 
 ## Deployment (Batch 8)
 - SW is `registerType: 'prompt'`; only `UpdatePrompt` activates a waiting worker. Never switch back to `autoUpdate` (it would reload/replace pages mid-edit). `npm run verify:dist` guards this plus manifest/icons/secrets and runs in Vercel's build. Env validation lives in `src/db/supabaseEnv.ts`. Details in `docs/DEPLOYMENT.md`.
+
+## Typography (Batch 9)
+- Nunito only, self-hosted via `@fontsource/nunito` (latin + latin-ext, weights 400/600/700/800 imported in `src/index.css`; woff2 is precached by the SW and `verify:dist` checks it). No serif, no other font, no tagline anywhere.
+- Roles: wordmark/h1 800 (`.wordmark`, base `h1`), card headings h2-h4 700, nav/labels 600 (`font-medium` is remapped to 600), body 400, buttons 700, figures `.stat` (700, tabular). Tabular numerals are on globally. Don't add weights outside 400/600/700/800.

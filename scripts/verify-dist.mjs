@@ -6,6 +6,7 @@ const dist = resolve(process.argv[2] ?? 'dist')
 const problems = []
 const fail = (m) => problems.push(m)
 const read = (f) => readFileSync(join(dist, f), 'utf8')
+const walk0 = (d) => (existsSync(d) ? readdirSync(d).map((n) => join(d, n)) : [])
 const file = (src) => join(dist, src.replace(/^\//, ''))
 
 if (!existsSync(join(dist, 'index.html'))) { console.error(`No build at ${dist}. Run npm run build first.`); process.exit(1) }
@@ -43,6 +44,16 @@ else {
   if (/skipWaiting\(\)/.test(outsideHandler)) fail('sw.js calls skipWaiting() on its own: updates would not wait for the user')
 }
 
+// Fonts: Nunito is self-hosted, precached for offline use, and nothing loads a font from a third party
+const css = walk0(join(dist, 'assets')).filter((f) => f.endsWith('.css')).map((f) => readFileSync(f, 'utf8')).join('\n')
+if (!/font-family:\s*["']?Nunito/.test(css)) fail('Nunito @font-face missing from built CSS')
+if (/fonts\.(googleapis|gstatic)\.com|use\.typekit|fonts\.bunny/.test(css + html)) fail('a font is loaded from a third-party host')
+if (/fredoka|serif/i.test(css.replace(/sans-serif/gi, ''))) fail('serif or Fredoka typography found in built CSS')
+if (existsSync(join(dist, 'sw.js'))) {
+  const sw = read('sw.js')
+  for (const w of ['400', '600', '700', '800']) if (!new RegExp(`nunito-latin-${w}-normal[^"']*\\.woff2`).test(sw)) fail(`sw.js does not precache Nunito ${w} (latin) for offline use`)
+}
+
 // Secrets: a service-role / secret key must never be in anything that is served
 const walk = (d) => readdirSync(d).flatMap((n) => { const p = join(d, n); return statSync(p).isDirectory() ? walk(p) : [p] })
 for (const p of walk(dist)) {
@@ -55,4 +66,4 @@ for (const p of walk(dist)) {
 }
 
 if (problems.length) { console.error('Build check FAILED:\n- ' + problems.join('\n- ')); process.exit(1) }
-console.log(`Build check passed (${dist}): manifest, icons, service worker, index.html, no secret keys.`)
+console.log(`Build check passed (${dist}): manifest, icons, service worker, index.html, Nunito fonts, no secret keys.`)

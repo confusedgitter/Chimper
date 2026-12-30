@@ -55,7 +55,7 @@ export function FinancePage() {
 }
 
 function Summary({ label, value, tone }: { label: string; value: number; tone: string }) {
-  return <Glass className="p-3 md:p-4"><div className="text-xs text-ink-dim">{label}</div><div className={`text-[15px] leading-tight font-semibold break-words sm:text-base md:text-xl ${tone}`}>{value < 0 ? '−' : ''}{formatPaise(Math.abs(value), true)}</div></Glass>
+  return <Glass className="p-3 md:p-4"><div className="text-xs text-ink-dim">{label}</div><div className={`text-[15px] stat leading-tight break-words sm:text-base md:text-xl ${tone}`}>{value < 0 ? '−' : ''}{formatPaise(Math.abs(value), true)}</div></Glass>
 }
 
 // ---------------- Transactions ----------------
@@ -89,7 +89,7 @@ function Transactions({ month }: { month: string }) {
                 <div className="truncate text-sm">{categoryLabel(t.categoryId)}</div>
                 <div className="line-clamp-2 text-xs text-ink-dim [overflow-wrap:anywhere]">{fmtDate(t.date, today)}{t.note ? ` · ${t.note}` : ''}</div>
               </div>
-              <div className={`shrink-0 text-sm font-medium ${t.type === 'income' ? 'text-emerald-300' : 'text-rose-300'}`}>{t.type === 'income' ? '+' : '−'}{formatPaise(t.amountPaise)}</div>
+              <div className={`stat shrink-0 text-sm ${t.type === 'income' ? 'text-emerald-300' : 'text-rose-300'}`}>{t.type === 'income' ? '+' : '−'}{formatPaise(t.amountPaise)}</div>
             </button>
           ))}
         </Glass>
@@ -224,7 +224,7 @@ function Savings() {
             return (
               <Glass key={g.id} className="min-w-0 p-4">
                 <div className="mb-1 flex items-start justify-between gap-2">
-                  <h2 className="flex min-w-0 items-start gap-2 text-base font-medium"><PiggyBank size={16} className="mt-1 shrink-0 text-accent" /><span className="line-clamp-2 min-w-0 [overflow-wrap:anywhere]">{g.name}</span></h2>
+                  <h2 className="flex min-w-0 items-start gap-2 text-base"><PiggyBank size={16} className="mt-1 shrink-0 text-accent" /><span className="line-clamp-2 min-w-0 [overflow-wrap:anywhere]">{g.name}</span></h2>
                   {p.complete && <span className="rounded-full bg-emerald-400/20 px-2 py-0.5 text-xs text-emerald-200">Completed</span>}
                 </div>
                 <div className="mb-2 text-xs text-ink-dim">{formatPaise(p.saved, true)} of {formatPaise(g.targetPaise, true)} · {Math.round(p.ratio * 100)}%</div>
@@ -298,7 +298,7 @@ function ContributionSheet({ goal, saved, contribs, onClose }: { goal: FinanceSa
         {error && <p role="alert" className="text-xs text-rose-300">{error}</p>}
         <div className="flex pt-1"><Button type="submit" variant="primary" className="ml-auto">Add contribution</Button></div>
       </form>
-      <h3 className="mt-4 mb-1 text-xs font-medium text-ink-dim">Contributions</h3>
+      <h3 className="mt-4 mb-1 text-xs text-ink-dim">Contributions</h3>
       {contribs.length === 0 ? <p className="text-xs text-ink-faint">None yet.</p> : (
         <ul className="max-h-48 divide-y divide-white/8 overflow-y-auto">
           {contribs.map((c) => (

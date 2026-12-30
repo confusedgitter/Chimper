@@ -16,7 +16,7 @@ export default defineConfig({
         id: '/',
         name: 'Chimper',
         short_name: 'Chimper',
-        description: 'Your life. Your system. Your rules.',
+        description: 'A local-first personal Life OS.',
         lang: 'en',
         categories: ['productivity', 'lifestyle'],
         theme_color: '#1a0b1f',
@@ -37,7 +37,7 @@ export default defineConfig({
         // Offline start: every route falls back to the precached app shell.
         navigateFallback: '/index.html',
         cleanupOutdatedCaches: true,
-        globPatterns: ['**/*.{js,css,html,svg,png,webmanifest}'],
+        globPatterns: ['**/*.{js,css,html,svg,png,webmanifest,woff2}'],
       },
     }),
   ],

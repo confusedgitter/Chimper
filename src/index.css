@@ -1,8 +1,20 @@
+@import "@fontsource/nunito/latin-400.css";
+@import "@fontsource/nunito/latin-600.css";
+@import "@fontsource/nunito/latin-700.css";
+@import "@fontsource/nunito/latin-800.css";
+@import "@fontsource/nunito/latin-ext-400.css";
+@import "@fontsource/nunito/latin-ext-600.css";
+@import "@fontsource/nunito/latin-ext-700.css";
+@import "@fontsource/nunito/latin-ext-800.css";
 @import "tailwindcss";
 
 @theme {
-  --font-sans: ui-rounded, "SF Pro Rounded", "SF Pro Display", -apple-system, "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
-  --font-display: "New York", ui-serif, "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, "Noto Serif", serif;
+  /* Nunito only, self-hosted (400/600/700/800). The system stack is a last-resort fallback while the font loads. */
+  --font-sans: "Nunito", system-ui, sans-serif;
+  /* Only 400/600/700/800 are shipped: map the in-between utility weights onto them. */
+  --font-weight-light: 400;
+  --font-weight-medium: 600;
+  --font-weight-black: 800;
   --color-ink: #fdf2f8;
   --color-ink-dim: color-mix(in oklab, #fdf2f8 62%, transparent);
   --color-ink-faint: color-mix(in oklab, #fdf2f8 38%, transparent);
@@ -20,6 +32,8 @@ body {
   margin: 0;
   color: var(--color-ink);
   font-family: var(--font-sans);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
   background: #1a0b1f;
   overflow-x: hidden;
   -webkit-tap-highlight-color: transparent;
@@ -42,8 +56,12 @@ body {
 }
 a > .glass { transition: transform .2s ease, border-color .2s ease, box-shadow .2s ease; }
 a:hover > .glass { border-color: color-mix(in oklab, var(--accent) 45%, transparent); box-shadow: 0 14px 40px rgba(10, 0, 20, 0.45), inset 0 1px 0 rgba(255,255,255,0.18); }
-.font-display { font-family: var(--font-display); letter-spacing: -0.01em; }
-.eyebrow { font-size: 0.6875rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--color-ink-faint); }
+/* Type roles: wordmark/page headings 800, card headings 700, labels/nav 600, body 400, buttons 700, figures 700 tabular. */
+h1, .wordmark { font-weight: 800; letter-spacing: -0.01em; }
+h2, h3, h4 { font-weight: 700; }
+button { font-weight: 700; }
+.stat { font-weight: 700; font-variant-numeric: tabular-nums; }
+.eyebrow { font-weight: 600; font-size: 0.6875rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--color-ink-faint); }
 .glow { box-shadow: 0 6px 22px color-mix(in oklab, var(--accent) 38%, transparent), inset 0 1px 0 rgba(255,255,255,0.35); }
 
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }

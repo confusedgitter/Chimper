@@ -26,7 +26,7 @@ function SwitchDialog() {
   const prev = foreign.prevEmail ?? 'another account'
   return (
     <Overlay label="Different account">
-      <h2 className="mb-2 text-lg font-semibold">This device has data from {prev}</h2>
+      <h2 className="mb-2 text-lg">This device has data from {prev}</h2>
       <p className="mb-2 text-sm text-ink-dim">
         You’re signing in as {foreign.newEmail ?? 'a different account'}. Sync is paused and nothing has been changed or uploaded.
         {foreign.unsynced > 0 && <> <strong>{foreign.unsynced} item(s) from {prev} haven’t synced yet</strong> and exist only on this device.</>}
@@ -54,7 +54,7 @@ function RecoveryDialog() {
   return (
     <Overlay label="Set a new password">
       <form onSubmit={async (e) => { e.preventDefault(); setBusy(true); setMsg(await setNewPassword(pw)); setBusy(false) }} className="flex flex-col gap-3">
-        <h2 className="text-lg font-semibold">Set a new password</h2>
+        <h2 className="text-lg">Set a new password</h2>
         <input className={input} type="password" required minLength={8} autoComplete="new-password" placeholder="New password (8+ characters)" value={pw} onChange={(e) => setPw(e.target.value)} />
         {msg && <p role="alert" className="text-xs text-ink-dim">{msg}</p>}
         <Button variant="primary" type="submit" disabled={busy}>Update password</Button>

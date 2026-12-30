@@ -24,9 +24,9 @@ export function Toggle({ checked, onChange, label, disabled }: { checked: boolea
 export function Button({ variant = 'ghost', size = 'md', className, ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'ghost'; size?: 'md' | 'sm' }) {
   return (
     <button
-      className={cx('inline-flex items-center justify-center gap-2 rounded-xl px-4 text-sm font-medium transition active:scale-95',
+      className={cx('inline-flex items-center justify-center gap-2 rounded-xl px-4 text-sm font-bold transition active:scale-95',
         size === 'sm' ? 'min-h-11 md:min-h-9' : 'min-h-11 md:min-h-10',
-        variant === 'primary' ? 'glow bg-gradient-to-r from-accent to-accent-2 font-semibold text-[#1a0b1f] hover:brightness-110' : 'border border-white/10 bg-white/8 text-ink hover:bg-white/14 disabled:opacity-50',
+        variant === 'primary' ? 'glow bg-gradient-to-r from-accent to-accent-2 text-[#1a0b1f] hover:brightness-110' : 'border border-white/10 bg-white/8 text-ink hover:bg-white/14 disabled:opacity-50',
         className)}
       {...p}
     />
@@ -37,7 +37,7 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
   return (
     <header className="mb-6 flex items-end justify-between gap-3">
       <div className="min-w-0">
-        <h1 className="font-display truncate text-[1.75rem] font-medium md:text-4xl">{title}</h1>
+        <h1 className="truncate text-[1.75rem] md:text-4xl">{title}</h1>
         {subtitle && <p className="mt-0.5 text-sm text-ink-dim">{subtitle}</p>}
       </div>
       {actions && <div className="flex shrink-0 gap-2">{actions}</div>}
@@ -75,7 +75,7 @@ export function Sheet({ title, onClose, children, z = 'z-50' }: { title: string;
   return (
     <div style={box} className={cx('anim-fade fixed inset-0 flex items-end justify-center overscroll-contain bg-black/55 p-0 backdrop-blur-[2px] sm:items-center sm:p-4', z)} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
       <div ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} className="glass anim-pop pb-safe max-h-[92%] w-full overflow-y-auto overscroll-contain rounded-t-3xl bg-[#2a1230] p-5 outline-none sm:max-w-lg sm:rounded-3xl">
-        <div className="mb-4 flex items-center justify-between gap-3"><h2 className="font-display min-w-0 text-xl [overflow-wrap:anywhere]">{title}</h2>
+        <div className="mb-4 flex items-center justify-between gap-3"><h2 className="min-w-0 text-xl [overflow-wrap:anywhere]">{title}</h2>
           <button aria-label="Close" onClick={onClose} className="grid size-11 shrink-0 place-items-center rounded-full bg-white/10 text-ink-dim transition hover:bg-white/18 hover:text-ink md:size-9"><X size={16} aria-hidden /></button></div>
         {children}
       </div>

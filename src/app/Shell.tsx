@@ -29,7 +29,7 @@ export function Shell() {
       <aside className="hidden w-64 shrink-0 flex-col gap-1 border-r border-white/10 bg-black/10 p-4 md:flex">
         <div className="mb-5 flex items-center gap-2.5 px-2">
           <img src="/favicon.svg" alt="" className="size-8 rounded-lg" />
-          <div><div className="font-display text-xl leading-none">Chimper</div><div className="mt-1 text-[11px] text-ink-faint">Your life. Your rules.</div></div>
+          <div className="wordmark text-xl leading-none">Chimper</div>
         </div>
         <NavLink to="/" end className={linkCls}><LayoutDashboard size={18} /> Dashboard</NavLink>
         <div className="eyebrow mt-3 mb-1 px-3">Modules</div>

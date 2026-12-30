@@ -16,7 +16,7 @@ export function StorageErrorScreen({ onRetry }: { onRetry: () => void }) {
   return (
     <div className="bg-aurora flex min-h-full items-center justify-center p-4 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
       <Glass role="alert" className="w-full max-w-md p-5">
-        <div className="mb-2 flex items-center gap-2"><AlertTriangle className="text-accent" size={20} /><h1 className="text-lg font-semibold">{TITLES[failure.kind]}</h1></div>
+        <div className="mb-2 flex items-center gap-2"><AlertTriangle className="text-accent" size={20} /><h1 className="text-lg">{TITLES[failure.kind]}</h1></div>
         <p className="mb-2 text-sm text-ink-dim">{failure.message}</p>
         <p className="mb-4 text-xs text-ink-faint">Your data has not been changed or deleted. If you’re in a private window, open Chimper in a normal one. If storage is full, free some space and retry. Details: {failure.kind}.</p>
         <div className="flex flex-wrap gap-2">

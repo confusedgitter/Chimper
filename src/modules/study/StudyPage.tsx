@@ -31,7 +31,7 @@ export function FocusControls({ compact }: { compact?: boolean }) {
     return (
       <div className="text-center">
         <div className="text-xs text-ink-dim">{cap(active.kind)}{active.subject ? ` · ${active.subject}` : ''}{linked ? ` · task: ${linked.title}` : ''}</div>
-        <div className={`my-2 font-mono ${compact ? 'text-4xl' : 'text-6xl'} font-semibold tabular-nums ${running ? '' : 'opacity-60'}`} aria-live="off">{clock(elapsedMs(active, now))}</div>
+        <div className={`my-2 ${compact ? 'text-4xl' : 'text-6xl'} stat ${running ? '' : 'opacity-60'}`} aria-live="off">{clock(elapsedMs(active, now))}</div>
         <div className="flex flex-wrap justify-center gap-2">
           {running ? <Button onClick={() => void pauseFocus()}><Pause size={16} />Pause</Button> : <Button variant="primary" onClick={() => void resumeFocus()}><Play size={16} />Resume</Button>}
           <Button variant="primary" onClick={() => void finishFocus({ completeTask: !!linked && completeTask })}><Square size={16} />Finish</Button>
@@ -88,7 +88,7 @@ export function StudyPage() {
           <div key={s.id} className="flex items-center gap-3 px-1 py-2.5 text-sm">
             <div className="min-w-0 flex-1"><div className="truncate">{s.subject || cap(s.kind)}</div>
               <div className="text-xs text-ink-dim [overflow-wrap:anywhere]">{cap(s.kind)} · {fmtDate(s.date, today)}{s.taskId && ` · ${tasks.find((t) => t.id === s.taskId)?.title ?? 'task'}`}</div></div>
-            <span className="font-medium">{fmtDuration(s.durationSec)}</span>
+            <span className="stat">{fmtDuration(s.durationSec)}</span>
             <button aria-label="Delete session" className="grid size-11 shrink-0 place-items-center text-ink-faint md:size-auto" onClick={() => void removeSession(s.id)}><Trash2 size={15} /></button>
           </div>))}</div>
       </Glass>

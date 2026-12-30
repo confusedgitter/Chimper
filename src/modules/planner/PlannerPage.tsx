@@ -111,7 +111,7 @@ export function PlannerPage() {
 }
 
 const Section = ({ title, tone, children }: { title: string; tone?: string; children: React.ReactNode }) => (
-  <Glass className="mb-3 p-3"><h2 className={`mb-1 px-1 text-sm font-medium ${tone ?? 'text-ink-dim'}`}>{title}</h2><div className="divide-y divide-white/8">{children}</div></Glass>
+  <Glass className="mb-3 p-3"><h2 className={`mb-1 px-1 text-sm ${tone ?? 'text-ink-dim'}`}>{title}</h2><div className="divide-y divide-white/8">{children}</div></Glass>
 )
 const Empty = ({ text }: { text: string }) => <p className="px-1 py-4 text-sm text-ink-faint">{text}</p>
 

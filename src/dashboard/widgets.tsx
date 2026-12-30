@@ -67,9 +67,9 @@ export function DailySummary() {
   const hDone = due.filter((h) => entries.some((e) => e.habitId === h.id && e.date === today)).length
   const total = t.total + due.length, done = t.done + hDone
   return <>
-    <div className="flex items-end gap-6">
-      <div><div className="text-3xl font-semibold">{total ? Math.round((done / total) * 100) : 0}%</div><div className="text-xs text-ink-dim">of today complete</div></div>
-      <div className="text-sm text-ink-dim"><div>Tasks {t.done}/{t.total}</div><div>Habits {hDone}/{due.length}</div><div>Focus {fmtDuration(totalSec(sessions, today))}</div></div>
+    <div className="flex flex-wrap items-end gap-x-6 gap-y-2">
+      <div><div className="stat text-3xl">{total ? Math.round((done / total) * 100) : 0}%</div><div className="text-xs text-ink-dim">of today complete</div></div>
+      <div className="text-sm whitespace-nowrap text-ink-dim"><div>Tasks {t.done}/{t.total}</div><div>Habits {hDone}/{due.length}</div><div>Focus {fmtDuration(totalSec(sessions, today))}</div></div>
     </div>
     <Progress value={total ? done / total : 0} className="mt-3" />
     <More to="/m/planner">Open planner</More></>
@@ -106,7 +106,7 @@ export function WeekFocus() {
   const today = dateKey()
   const week = weekTotals(sessions, today), max = Math.max(1, ...week.map((d) => d.sec))
   return <>
-    <div className="mb-2 text-2xl font-semibold">{fmtDuration(week.reduce((n, d) => n + d.sec, 0))}<span className="ml-2 text-xs font-normal text-ink-dim">this week</span></div>
+    <div className="mb-2 stat text-2xl">{fmtDuration(week.reduce((n, d) => n + d.sec, 0))}<span className="ml-2 text-xs font-normal text-ink-dim">this week</span></div>
     <div className="flex min-h-0 flex-1 items-end gap-1.5">{week.map((d) => (
       <div key={d.date} className="flex h-full flex-1 flex-col items-center justify-end gap-1"><div className="w-full rounded-t-md bg-gradient-to-t from-accent to-accent-2" style={{ height: d.sec ? `${Math.max(6, (d.sec / max) * 75)}%` : 2, opacity: d.date === today ? 1 : 0.6 }} />
         <span className="text-[10px] text-ink-dim">{WEEKDAY_SHORT[parseKey(d.date).getDay()][0]}</span></div>))}</div>
@@ -155,7 +155,7 @@ export function SpendingWidget() {
   return <>
     {t.count === 0 ? <Empty to="/m/finance" cta="Add a transaction">No transactions in {monthLabel(month)} yet.</Empty> : <>
       <div className="text-xs text-ink-dim">Spent in {monthLabel(month)}</div>
-      <div className="text-3xl font-semibold">{formatPaise(t.expense, true)}</div>
+      <div className="stat text-3xl">{formatPaise(t.expense, true)}</div>
       <div className="mt-2 space-y-0.5 text-sm text-ink-dim">
         <div className="flex justify-between"><span>Income</span><span className="text-emerald-300">{formatPaise(t.income, true)}</span></div>
         <div className="flex justify-between"><span>Net</span><span className={t.net < 0 ? 'text-rose-300' : ''}>{t.net < 0 ? '−' : ''}{formatPaise(Math.abs(t.net), true)}</span></div>

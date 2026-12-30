@@ -45,7 +45,7 @@ function AppContent() {
   if (failure) return <StorageErrorScreen onRetry={() => void boot()} />
   if (!ready) return (
     <div className="bg-aurora grid h-full place-items-center" role="status" aria-label="Loading Chimper">
-      <div className="flex flex-col items-center gap-3"><img src="/favicon.svg" alt="" className="anim-breathe size-16 rounded-2xl shadow-lg" /><div className="font-display text-2xl">Chimper</div></div>
+      <div className="flex flex-col items-center gap-3"><img src="/favicon.svg" alt="" className="anim-breathe size-16 rounded-2xl shadow-lg" /><div className="wordmark text-2xl">Chimper</div></div>
     </div>
   )
   return (

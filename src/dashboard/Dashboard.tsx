@@ -101,7 +101,7 @@ function GettingStarted() {
   return (
     <Glass className="anim-rise mb-4 p-4 md:p-5">
       <div className="mb-3 flex items-start justify-between gap-3">
-        <div><h2 className="font-display text-xl">Make it yours</h2><p className="text-sm text-ink-dim">Your dashboard fills in as you use Chimper. Start with one thing.</p></div>
+        <div><h2 className="text-xl">Make it yours</h2><p className="text-sm text-ink-dim">Your dashboard fills in as you use Chimper. Start with one thing.</p></div>
         <button aria-label="Dismiss getting started" onClick={() => { writeFlag(GS_KEY); setHidden(true) }} className="grid size-11 shrink-0 place-items-center rounded-full text-ink-dim hover:bg-white/10 md:size-9"><X size={16} aria-hidden /></button>
       </div>
       <div className="grid grid-cols-1 gap-2 min-[480px]:[grid-template-columns:repeat(auto-fit,minmax(12rem,1fr))]">

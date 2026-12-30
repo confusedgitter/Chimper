@@ -1,5 +1,5 @@
 # Chimper
-Your Life. Your System. Your Rules. A local-first personal Life OS (installable PWA).
+A local-first personal Life OS (installable PWA).
 
 ## Environment setup
 - **Node.js >= 22.12** (see `.nvmrc`, enforced via `engines`). Vitest 5 does not run on Node 20. With nvm: `nvm install && nvm use`; with fnm: `fnm use --install-if-missing`; with Homebrew: `brew install node@22`.
