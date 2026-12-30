@@ -24,3 +24,6 @@ See `CLAUDE.md` for architecture and conventions, `docs/DATABASE.md` for the dat
 3. `cp .env.example .env.local`, fill `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (anon/publishable key only), restart `npm run dev`.
 4. Realtime: confirm `records` is in the `supabase_realtime` publication (the migration adds it).
 5. `npm test` runs the sync engine tests.
+
+## Deployment
+Vercel, Supabase redirect URLs, iPhone/Mac install and update flow: see `docs/DEPLOYMENT.md`. `npm run verify:dist` checks a production build (manifest, icons, service worker, no secret keys).

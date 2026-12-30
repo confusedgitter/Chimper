@@ -31,3 +31,9 @@ Known: widgets for modules outside Batch 3 are placeholders; their pages are stu
 - Registry `ready` flag: Fitness, Sleep, Supplements, Journal, Reading and Travel have no screens yet. They are off by default for new users, hidden from navigation and the dashboard, listed as "Coming soon" in Modules/Settings. Their keys, features and widgets are unchanged, so enabling them later needs no migration. Existing saved choices are untouched.
 - Still not built: those six modules, smart suggestions, Projects "Timeline", planner time blocking, recurring expenses and finance reports (see earlier batches).
 - v1.0 scope decision: the six unbuilt modules are deferred to post-v1.0. See `docs/ROADMAP.md`.
+
+## Batch 8 (branch `batch-8-deployment`, uncommitted): production deployment prep
+- Service worker is `registerType: 'prompt'`: a waiting version shows `UpdatePrompt` (Reload / Later, `src/app/UpdatePrompt.tsx`, `src/stores/appUpdate.ts`); never auto-reloads. Hourly + on-resume update checks.
+- Manifest: `id`, scope, standalone, separate `any` and `maskable` icons (`pwa-maskable-*.png`; glyph is inside the 80% safe zone). Workbox navigate fallback gives offline start.
+- `vercel.json` (SPA fallback, cache + security headers), `scripts/verify-dist.mjs` (`npm run verify:dist`), `src/db/supabaseEnv.ts` (env validation, secret-key refusal), `docs/DEPLOYMENT.md`.
+- Verified in real Chrome: SW activates, offline root and deep-link start, update waits, Later/Reload behave. Not verified: real iPhone install, real Supabase redirect emails (need the deployed URL and allow-list), Vercel build itself.

@@ -1,6 +1,7 @@
 import { useCallback, useEffect } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AuthDialogs } from './app/AuthDialogs'
+import { UpdatePrompt } from './app/UpdatePrompt'
 import { StorageErrorScreen } from './app/StorageErrorScreen'
 import { classifyStorageError, installDbGuards, openDatabase } from './db/health'
 import { adoptOwner } from './db/owner'
@@ -15,6 +16,11 @@ import { useAuth } from './stores/auth'
 import { initSync } from './stores/sync'
 
 export default function App() {
+  // The update prompt lives outside the ready/failure branches so a broken start can still be fixed by an update.
+  return <><UpdatePrompt /><AppContent /></>
+}
+
+function AppContent() {
   const ready = useSettings((s) => s.ready)
   const accent = useSettings((s) => s.settings.accent)
   const hydrate = useSettings((s) => s.hydrate)

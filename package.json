@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "verify:dist": "node scripts/verify-dist.mjs",
     "lint": "oxlint",
     "test": "vitest run",
     "test:sql": "bash supabase/tests/run-local.sh",

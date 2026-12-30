@@ -1,11 +1,14 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 
-const url = import.meta.env.VITE_SUPABASE_URL as string | undefined
-const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
+import { readSupabaseEnv } from './supabaseEnv'
+
+const env = readSupabaseEnv(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_ANON_KEY)
+// A bad value (typo, service-role key) must not crash startup or reach the browser: the app stays local-only.
+if (!env.ok && env.reason !== 'missing') console.error(`Chimper: Supabase settings ignored (${env.reason}). Running local-only.`)
 
 /** Only the public anon key is ever used in the browser. Null when not configured (app stays local-only). */
 export const supabase: SupabaseClient | null =
-  url && key ? createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } }) : null
+  env.ok ? createClient(env.url, env.anonKey, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } }) : null
 export const isSupabaseConfigured = supabase !== null
 
 /** Where auth emails (confirm / reset) send the user back to. Must be in Supabase's redirect allow-list. */

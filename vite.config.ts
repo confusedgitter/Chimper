@@ -8,21 +8,36 @@ export default defineConfig({
     react(),
     tailwindcss(),
     VitePWA({
-      registerType: 'autoUpdate',
+      // 'prompt': a new service worker waits until the user chooses to reload (see src/app/UpdatePrompt.tsx).
+      // It never takes over a running page by itself.
+      registerType: 'prompt',
       includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
       manifest: {
+        id: '/',
         name: 'Chimper',
         short_name: 'Chimper',
         description: 'Your life. Your system. Your rules.',
+        lang: 'en',
+        categories: ['productivity', 'lifestyle'],
         theme_color: '#1a0b1f',
         background_color: '#1a0b1f',
         display: 'standalone',
+        orientation: 'any',
+        scope: '/',
         start_url: '/',
         icons: [
-          { src: 'pwa-192.png', sizes: '192x192', type: 'image/png' },
-          { src: 'pwa-512.png', sizes: '512x512', type: 'image/png' },
-          { src: 'pwa-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+          { src: '/pwa-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+          { src: '/pwa-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+          // Full-bleed art with the glyph inside the 80% safe zone, so one design serves both purposes.
+          { src: '/pwa-maskable-192.png', sizes: '192x192', type: 'image/png', purpose: 'maskable' },
+          { src: '/pwa-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
+      },
+      workbox: {
+        // Offline start: every route falls back to the precached app shell.
+        navigateFallback: '/index.html',
+        cleanupOutdatedCaches: true,
+        globPatterns: ['**/*.{js,css,html,svg,png,webmanifest}'],
       },
     }),
   ],
