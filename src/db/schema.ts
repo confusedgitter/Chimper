@@ -69,7 +69,8 @@ export interface FocusSessionRecord extends SyncFields {
   durationSec: number // actual focused time (excludes pauses)
 }
 /** Local-only running timer (stored in `meta`, not synced). */
-export interface ActiveFocus { kind: FocusKind; subject?: string; note?: string; taskId?: string; startedAt: number; accumulatedMs: number; resumedAt: number | null }
+/** `sid` names the session this timer will become, so finalizing it twice (a retried account switch, a restored backup) is the same record, never two. Absent on timers started before it existed. */
+export interface ActiveFocus { sid?: string; kind: FocusKind; subject?: string; note?: string; taskId?: string; startedAt: number; accumulatedMs: number; resumedAt: number | null }
 
 export type ProjectStatus = 'planning' | 'active' | 'on_hold' | 'completed' | 'archived'
 export interface ProjectRecord extends SyncFields {

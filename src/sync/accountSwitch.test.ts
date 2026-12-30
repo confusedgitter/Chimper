@@ -212,26 +212,95 @@ describe('writes around a switch', () => {
 })
 
 describe('focus timer at a switch', () => {
-  const focusIn = (snapshotIndex = 0) => backups.snapshots.toArray().then((s) => s[snapshotIndex].payload.tables.focus_sessions as { subject: string; durationSec: number }[])
+  type Sess = { id: string; subject: string; durationSec: number; endedAt: number }
+  const focusIn = (snapshotIndex = 0) => backups.snapshots.toArray().then((s) => s[snapshotIndex].payload.tables.focus_sessions as Sess[])
   const expectGone = async () => {
     expect(await getActiveFocus()).toBeUndefined(); expect(await db.focus_sessions.count()).toBe(0); expect(await db.syncQueue.count()).toBe(0)
     await finishFocus(); expect(await db.focus_sessions.count()).toBe(0)
   }
+  /** Everything about the timer a failed switch must not change. */
+  const timerState = async () => ({ timer: await getActiveFocus(), sessions: await db.focus_sessions.toArray(), queue: await db.syncQueue.toArray(), user: await getMeta('syncUserId'), epoch: await getMeta('ownerEpoch') })
+  const running = async () => { await startFocus({ kind: 'work', subject: 'A only' }); vi.setSystemTime(61_000) }
+  const paused = async () => { await startFocus({ kind: 'work', subject: 'A only' }); vi.setSystemTime(31_000); await pauseFocus(); vi.setSystemTime(999_000) }
+
   it('running: saved into the outgoing backup, never visible to B', async () => {
-    await startFocus({ kind: 'work', subject: 'A only' }); vi.setSystemTime(61_000); await switchAccount('B')
+    await running(); await switchAccount('B')
     expect(await focusIn()).toMatchObject([{ subject: 'A only', durationSec: 60 }]); await expectGone()
   })
   it('paused: paused time is excluded', async () => {
-    await startFocus({ kind: 'work', subject: 'A only' }); vi.setSystemTime(31_000); await pauseFocus(); vi.setSystemTime(999_000); await switchAccount('B')
+    await paused(); await switchAccount('B')
     expect(await focusIn()).toMatchObject([{ durationSec: 30 }]); await expectGone()
+  })
+  it('the backup that is verified contains the finished session and its queue op', async () => {
+    await running(); await switchAccount('B'); const snapshot = (await backups.snapshots.toArray())[0]
+    expect(snapshot.payload.counts?.focus_sessions).toBe(1); expect(snapshot.payload.pendingQueue).toMatchObject([{ table: 'focus_sessions', op: 'put' }]); expect(snapshot.unsynced).toBe(1)
   })
   it('already finished: not saved twice', async () => {
     await startFocus({ kind: 'work', subject: 'done' }); vi.setSystemTime(5000); await finishFocus(); await switchAccount('B')
     expect(await focusIn()).toHaveLength(1); await expectGone()
   })
-  it('failed switch: the finished session stays with A', async () => {
-    await startFocus({ kind: 'work', subject: 'A only' }); vi.setSystemTime(61_000); snap.before = async () => { throw new Error('quota') }
-    await expect(switchAccount('B')).rejects.toThrow('quota'); expect(await db.focus_sessions.count()).toBe(1); expect(await getActiveFocus()).toBeUndefined()
+  it.each([['running', running], ['paused', paused]])('%s timer + backup failure: timer and records untouched', async (_n, setup) => {
+    await setup(); const before = await timerState(); snap.before = async () => { throw new Error('quota') }
+    await expect(switchAccount('B')).rejects.toThrow('quota')
+    expect(await timerState()).toEqual(before); expect(await db.focus_sessions.count()).toBe(0); expect(await db.meta.get(SWITCH_LOCK)).toBeUndefined()
+  })
+  it('running timer + backup that does not verify: timer untouched', async () => {
+    await running(); const before = await timerState(); const real = backups.snapshots.get.bind(backups.snapshots)
+    vi.spyOn(backups.snapshots, 'get').mockImplementation((async (id: number) => { const s = (await real(id))!; s.payload.tables.focus_sessions = []; return s }) as never)
+    await expect(switchAccount('B')).rejects.toThrow('could not be verified'); expect(await timerState()).toEqual(before)
+  })
+  it('running timer + target account changes during the backup: timer untouched, and it keeps running afterwards', async () => {
+    await running(); const before = await timerState(); let signedIn = true; snap.after = async () => { signedIn = false }
+    await expect(switchAccount('B', 'b@x', async () => signedIn)).rejects.toThrow('signed-in account changed'); expect(await timerState()).toEqual(before)
+    vi.setSystemTime(121_000); await pauseFocus(); expect(await getActiveFocus()).toMatchObject({ accumulatedMs: 120_000, resumedAt: null })
+  })
+  it('running timer + page session moves to another account during the backup: timer untouched', async () => {
+    await running(); const before = await timerState(); setPageSession('B'); snap.after = async () => { setPageSession('C') }
+    await expect(switchAccount('B')).rejects.toThrow('signed-in account changed'); expect(await timerState()).toEqual(before)
+  })
+  it.each([['running', running], ['paused', paused]])('%s timer + failure in the final transaction: timer untouched, nothing half cleared', async (_n, setup) => {
+    await createRecord<TaskRecord>('tasks', task('keep'), 't'); await setup(); const before = { ...(await timerState()), tasks: await db.tasks.toArray() }
+    vi.spyOn(db.conflicts, 'clear').mockRejectedValueOnce(new Error('disk'))
+    await expect(switchAccount('B')).rejects.toThrow('disk')
+    expect({ ...(await timerState()), tasks: await db.tasks.toArray() }).toEqual(before); expect(await db.meta.get(SWITCH_LOCK)).toBeUndefined()
+  })
+  it('a timer that changes between the backup and the clear is backed up again, never cleared unseen', async () => {
+    await running(); snap.after = async () => { await db.meta.put({ key: 'activeFocus', value: { ...(await getActiveFocus())!, accumulatedMs: 5000 } }) } // a writer that bypasses the lock
+    await switchAccount('B'); const all = await backups.snapshots.toArray()
+    expect(all).toHaveLength(2); expect((all[1].payload.tables.focus_sessions as Sess[])[0].durationSec).toBe(65); await expectGone()
+  })
+  it('retry after a failed switch: one session, same id, correct duration', async () => {
+    await running(); snap.before = async () => { throw new Error('quota') }; await expect(switchAccount('B')).rejects.toThrow('quota')
+    vi.setSystemTime(91_000); await switchAccount('B'); const all = await backups.snapshots.toArray()
+    expect(all).toHaveLength(1); expect(await focusIn()).toMatchObject([{ subject: 'A only', durationSec: 90 }]); await expectGone()
+  })
+  it('retry after a switch that failed after its backup was saved: both backups name the same session', async () => {
+    await running(); vi.spyOn(db.conflicts, 'clear').mockRejectedValueOnce(new Error('disk')); await expect(switchAccount('B')).rejects.toThrow('disk')
+    vi.setSystemTime(91_000); await switchAccount('B'); const [first, second] = await Promise.all([focusIn(0), focusIn(1)])
+    expect(first).toHaveLength(1); expect(second).toHaveLength(1); expect(first[0].id).toBe(second[0].id); await expectGone()
+  })
+  it('restoring a backup from a failed switch, then finishing the same timer, leaves one session', async () => {
+    await running(); vi.spyOn(db.conflicts, 'clear').mockRejectedValueOnce(new Error('disk')); await expect(switchAccount('B')).rejects.toThrow('disk')
+    const file = await parseBackup(JSON.stringify((await backups.snapshots.toArray())[0].payload), { knownTables: SYNCED_TABLES, dbVersion: db.verno })
+    vi.setSystemTime(121_000); await applyRestore(file)
+    expect(await db.focus_sessions.count()).toBe(1); expect(await getActiveFocus()).toBeDefined()
+    await finishFocus(); const all = await db.focus_sessions.toArray()
+    expect(all).toHaveLength(1); expect(all[0].durationSec).toBe(120); expect(await db.syncQueue.where('table').equals('focus_sessions').count()).toBe(1)
+  })
+  it('an ordinary finish still saves one session with a stable id and no duplicate op', async () => {
+    await running(); await finishFocus(); const [s] = await db.focus_sessions.toArray()
+    expect(s).toMatchObject({ subject: 'A only', durationSec: 60, dirty: 1 }); expect(s.id).toMatch(/^focus:/); expect(await getActiveFocus()).toBeUndefined()
+    expect(await db.syncQueue.where('table').equals('focus_sessions').count()).toBe(1)
+  })
+  it('a timer started before this change (no sid) is finalized under a stable id too', async () => {
+    await db.meta.put({ key: 'activeFocus', value: { kind: 'work', subject: 'old', startedAt: 1000, accumulatedMs: 0, resumedAt: 1000 } }); vi.setSystemTime(61_000)
+    await switchAccount('B'); expect(await focusIn()).toMatchObject([{ id: 'focus:1000', subject: 'old', durationSec: 60 }])
+  })
+  it('B never sees the timer or session, and its own timer is separate; A -> B -> A starts clean', async () => {
+    await running(); await switchAccount('B'); await expectGone()
+    await startFocus({ kind: 'study', subject: 'B only' }); vi.setSystemTime(121_000); await switchAccount('A'); const all = await backups.snapshots.toArray()
+    expect(await getActiveFocus()).toBeUndefined(); expect((all[1].payload.tables.focus_sessions as Sess[]).map((x) => x.subject)).toEqual(['B only']); expect(all[0].userId).toBe('A'); expect(all[1].userId).toBe('B')
+    expect(await db.focus_sessions.count()).toBe(0)
   })
 })
 

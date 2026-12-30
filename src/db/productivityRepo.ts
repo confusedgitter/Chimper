@@ -1,4 +1,4 @@
-import { db, type ActiveFocus, type GoalRecord, type HabitEntryRecord, type HabitRecord, type TaskRecord } from './schema'
+import { db, type ActiveFocus, type FocusSessionRecord, type GoalRecord, type HabitEntryRecord, type HabitRecord, type TaskRecord } from './schema'
 import { emitLocalChange } from './events'
 import { userWrite } from './owner'
 import { createRecord, deleteRecord, putRecord, updateRecord, type Body } from './records'
@@ -58,28 +58,43 @@ const onTimer = (fn: (a: ActiveFocus | undefined) => ActiveFocus | undefined) =>
 
 export const startFocus = (f: Pick<ActiveFocus, 'kind' | 'subject' | 'note' | 'taskId'>) => onTimer((a) => {
   const now = Date.now()
-  return a ? undefined : { ...f, startedAt: now, accumulatedMs: 0, resumedAt: now }
+  return a ? undefined : { ...f, sid: crypto.randomUUID(), startedAt: now, accumulatedMs: 0, resumedAt: now }
 })
 export const pauseFocus = () => onTimer((a) => (a?.resumedAt ? { ...a, accumulatedMs: a.accumulatedMs + (Date.now() - a.resumedAt), resumedAt: null } : undefined))
 export const resumeFocus = () => onTimer((a) => (a && !a.resumedAt ? { ...a, resumedAt: Date.now() } : undefined))
 export const discardFocus = () => userWrite([], () => db.meta.delete(ACTIVE))
 
+/** Id of the session a timer becomes. Stable for the life of the timer, so every way of finishing it lands on one record. */
+export const focusSessionId = (a: ActiveFocus) => `focus:${a.sid ?? a.startedAt}`
+
 /**
- * Ends the running timer and saves its session (paused time excluded; under a second is dropped). Must run inside a
- * transaction over meta, focus_sessions and syncQueue. No guard here: an account switch uses it while writes are locked.
+ * What the timer would be saved as at `now` (paused time excluded; under a second is dropped), without touching anything.
+ * `prev` is an existing row with the same id (e.g. from a restored backup): its createdAt, rev and version carry on.
+ */
+export function finalizeFocus(a: ActiveFocus, now: number, prev?: FocusSessionRecord): FocusSessionRecord | undefined {
+  const ms = a.accumulatedMs + (a.resumedAt ? now - a.resumedAt : 0)
+  if (ms < 1000) return
+  return {
+    id: focusSessionId(a), createdAt: prev?.createdAt ?? now, updatedAt: now, version: (prev?.version ?? 0) + 1, dirty: 1, rev: prev?.rev,
+    kind: a.kind, subject: a.subject, note: a.note, taskId: a.taskId,
+    date: dateKey(new Date(a.startedAt)), startedAt: a.startedAt, endedAt: now, durationSec: Math.round(ms / 1000),
+  }
+}
+
+/**
+ * Ends the running timer and saves its session. Must run inside a transaction over meta, focus_sessions and syncQueue.
+ * No guard here: only finishFocus uses it, behind userWrite. An account switch does not call it: it backs up
+ * `finalizeFocus` and drops the timer in the same transaction that changes owner, so a failed switch leaves the timer alone.
  */
 export async function closeFocus(now: number): Promise<ActiveFocus | undefined> {
   const a = await getActiveFocus()
   if (!a) return
   await db.meta.delete(ACTIVE)
-  const ms = a.accumulatedMs + (a.resumedAt ? now - a.resumedAt : 0)
-  if (ms >= 1000) {
-    const id = crypto.randomUUID()
-    await db.focus_sessions.put({
-      id, createdAt: now, updatedAt: now, version: 1, dirty: 1, kind: a.kind, subject: a.subject, note: a.note, taskId: a.taskId,
-      date: dateKey(new Date(a.startedAt)), startedAt: a.startedAt, endedAt: now, durationSec: Math.round(ms / 1000),
-    })
-    await db.syncQueue.add({ table: 'focus_sessions', recordId: id, op: 'put', createdAt: now })
+  const rec = finalizeFocus(a, now, await db.focus_sessions.get(focusSessionId(a)))
+  if (rec) {
+    await db.focus_sessions.put(rec)
+    await db.syncQueue.where('[table+recordId]').equals(['focus_sessions', rec.id]).delete()
+    await db.syncQueue.add({ table: 'focus_sessions', recordId: rec.id, op: 'put', createdAt: now })
   }
   return a
 }

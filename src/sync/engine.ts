@@ -3,8 +3,8 @@ import { backups, saveSnapshot, type LocalExport } from '../db/backup'
 import { canonicalJson, checksumOf, countsOf } from '../db/backupSchema'
 import { emitLocalChange } from '../db/events'
 import { activeSwitch, claimPage, pageSession, readOwner, SWITCH_LOCK, userWrite, type Owner } from '../db/owner'
-import { closeFocus } from '../db/productivityRepo'
-import { db, type SyncFields, type SyncOp } from '../db/schema'
+import { finalizeFocus, focusSessionId, getActiveFocus } from '../db/productivityRepo'
+import { db, type ActiveFocus, type FocusSessionRecord, type SyncFields, type SyncOp } from '../db/schema'
 import { AccountChangedError, classifyError, isRecordError, phaseFor, type ErrorKind } from './errors'
 import type { Remote, RemoteRow } from './remote'
 
@@ -43,17 +43,36 @@ const setUser = async (userId: string, email?: string) => {
 export interface ForeignAccount { prevUserId: string; prevEmail?: string; unsynced: number }
 
 /** Builds a full export of local synced data (plus pending queue and saved conflicts). */
-export async function exportLocal(): Promise<LocalExport> {
+export async function exportLocal(): Promise<LocalExport> { return (await buildExport()).exp }
+
+/**
+ * `finalizeAt` is for an account switch only: the running timer, if any, is written into the export as the finished
+ * session it would become at that moment, while the live timer and tables stay untouched. The session has the timer's
+ * stable id, so restoring this backup after a failed switch and later finishing the same timer is one record, not two.
+ * `timer` and `lastSeq` describe what was read, so the caller can tell if anything moved before it clears.
+ */
+async function buildExport(finalizeAt?: number): Promise<{ exp: LocalExport; timer?: ActiveFocus; lastSeq: number; extra: number }> {
   const tables: Record<string, unknown[]> = {}
+  let extra = 0
   // One read transaction so the export is a consistent snapshot even while writes happen.
-  const { queue, conflicts } = await db.transaction('r', [...SYNCED_TABLES.map(table), db.syncQueue, db.conflicts], async () => {
+  const { queue, conflicts, timer } = await db.transaction('r', [...SYNCED_TABLES.map(table), db.syncQueue, db.conflicts, db.meta], async () => {
     for (const t of SYNCED_TABLES) tables[t] = await table(t).toArray()
-    return { queue: await db.syncQueue.toArray(), conflicts: await db.conflicts.toArray() }
+    const queue = await db.syncQueue.toArray(), timer = finalizeAt === undefined ? undefined : await getActiveFocus()
+    return { queue, conflicts: await db.conflicts.toArray(), timer }
   })
-  return {
-    app: 'chimper', format: 1, exportedAt: Date.now(), userId: await getMeta<string>('syncUserId'), email: await getMeta<string>('syncUserEmail'),
-    tables, pendingQueue: queue, conflicts, dbVersion: db.verno, counts: countsOf(tables), checksum: await checksumOf(tables),
+  const lastSeq = (queue.at(-1) as SyncOp | undefined)?.seq ?? 0
+  const pending: unknown[] = [...queue]
+  const session = timer && finalizeAt !== undefined ? finalizeFocus(timer, finalizeAt, (tables.focus_sessions as FocusSessionRecord[]).find((r) => r.id === focusSessionId(timer))) : undefined
+  if (session) {
+    tables.focus_sessions = [...(tables.focus_sessions as FocusSessionRecord[]).filter((r) => r.id !== session.id), session]
+    pending.push({ table: 'focus_sessions', recordId: session.id, op: 'put', createdAt: finalizeAt })
+    extra = 1
   }
+  const exp: LocalExport = {
+    app: 'chimper', format: 1, exportedAt: Date.now(), userId: await getMeta<string>('syncUserId'), email: await getMeta<string>('syncUserEmail'),
+    tables, pendingQueue: pending, conflicts, dbVersion: db.verno, counts: countsOf(tables), checksum: await checksumOf(tables),
+  }
+  return { exp, timer, lastSeq, extra }
 }
 const countUnsynced = async () => { let n = 0; for (const t of SYNCED_TABLES) n += await table(t).where('dirty').equals(1).count(); return n }
 
@@ -111,13 +130,13 @@ export async function switchAccount(userId: string, email?: string, stillSignedI
   if (!from) return null
   const mine = async () => (await activeSwitch())?.token === token
   try {
-    await db.transaction('rw', db.meta, db.focus_sessions, db.syncQueue, async () => { if (await mine()) await closeFocus(Date.now()) })
     for (let attempt = 0; attempt < 3; attempt++) {
-      const exp = await exportLocal()
-      const id = await saveSnapshot({ createdAt: Date.now(), reason: 'account-switch', userId: exp.userId, email: exp.email, unsynced: await countUnsynced(), payload: exp })
+      // The timer is finalized inside the backup only. The live timer stays as it is until the clearing transaction below
+      // succeeds, so any failure before that leaves it running, paused or not, exactly as the user left it.
+      const { exp, timer, lastSeq, extra } = await buildExport(Date.now())
+      const id = await saveSnapshot({ createdAt: Date.now(), reason: 'account-switch', userId: exp.userId, email: exp.email, unsynced: await countUnsynced() + extra, payload: exp })
       await verifySnapshot(id as number, exp)
       if (stillSignedIn && !await stillSignedIn()) throw targetChanged()
-      const lastSeq = (exp.pendingQueue.at(-1) as SyncOp | undefined)?.seq ?? 0
       const cleared = await db.transaction('rw', [...SYNCED_TABLES.map(table), db.syncQueue, db.conflicts, db.meta], async () => {
         const now = await readOwner()
         // Read synchronously inside the clearing transaction: the last moment at which the target can still be withdrawn.
@@ -125,6 +144,8 @@ export async function switchAccount(userId: string, email?: string, stillSignedI
         if (!await mine() || now.userId !== from.userId || now.epoch !== from.epoch) throw new Error('The account switch was interrupted. Nothing was cleared.')
         // Second line of defence behind the lock: an edit newer than the backup means back up again, never clear it.
         if (await db.syncQueue.where('seq').above(lastSeq).count()) return false
+        // Same for the timer: if it moved since the backup, the backup no longer says what is being cleared.
+        if (canonicalJson(await getActiveFocus()) !== canonicalJson(timer)) return false
         for (const t of SYNCED_TABLES) await table(t).clear()
         await db.syncQueue.clear(); await db.conflicts.clear()
         for (const k of ['cursor', 'lastSyncedAt', 'activeFocus', SWITCH_LOCK]) await db.meta.delete(k)
