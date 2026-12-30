@@ -2,6 +2,7 @@
 
 @theme {
   --font-sans: ui-rounded, "SF Pro Rounded", "SF Pro Display", -apple-system, "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  --font-display: "New York", ui-serif, "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, "Noto Serif", serif;
   --color-ink: #fdf2f8;
   --color-ink-dim: color-mix(in oklab, #fdf2f8 62%, transparent);
   --color-ink-faint: color-mix(in oklab, #fdf2f8 38%, transparent);
@@ -31,12 +32,36 @@ body {
     linear-gradient(160deg, #230d2a 0%, #1a0b1f 55%, #2a0d1e 100%);
 }
 .glass {
-  background: linear-gradient(145deg, rgba(255,255,255,0.10), rgba(255,255,255,0.04));
-  border: 1px solid rgba(255,255,255,0.12);
-  box-shadow: 0 8px 32px rgba(10, 0, 20, 0.35), inset 0 1px 0 rgba(255,255,255,0.08);
-  backdrop-filter: blur(18px) saturate(140%);
-  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  background:
+    radial-gradient(120% 90% at 0% 0%, color-mix(in oklab, var(--accent) 9%, transparent), transparent 55%),
+    linear-gradient(150deg, rgba(255,255,255,0.11), rgba(255,255,255,0.035));
+  border: 1px solid rgba(255,255,255,0.10);
+  box-shadow: 0 10px 36px rgba(10, 0, 20, 0.38), inset 0 1px 0 rgba(255,255,255,0.14), inset 0 -1px 0 rgba(0,0,0,0.12);
+  backdrop-filter: blur(22px) saturate(150%);
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
 }
+a > .glass { transition: transform .2s ease, border-color .2s ease, box-shadow .2s ease; }
+a:hover > .glass { border-color: color-mix(in oklab, var(--accent) 45%, transparent); box-shadow: 0 14px 40px rgba(10, 0, 20, 0.45), inset 0 1px 0 rgba(255,255,255,0.18); }
+.font-display { font-family: var(--font-display); letter-spacing: -0.01em; }
+.eyebrow { font-size: 0.6875rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--color-ink-faint); }
+.glow { box-shadow: 0 6px 22px color-mix(in oklab, var(--accent) 38%, transparent), inset 0 1px 0 rgba(255,255,255,0.35); }
+
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes pop { from { opacity: 0; transform: translateY(14px) scale(.98); } to { opacity: 1; transform: none; } }
+@keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes breathe { 0%, 100% { transform: scale(1); opacity: .9; } 50% { transform: scale(1.06); opacity: 1; } }
+@keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+.anim-rise { animation: rise .32s cubic-bezier(.2,.8,.2,1) both; }
+.anim-pop { animation: pop .26s cubic-bezier(.2,.8,.2,1) both; }
+.anim-fade { animation: fade .2s ease both; }
+.anim-breathe { animation: breathe 2.4s ease-in-out infinite; }
+.skeleton { background: linear-gradient(90deg, rgba(255,255,255,.05) 25%, rgba(255,255,255,.12) 50%, rgba(255,255,255,.05) 75%); background-size: 200% 100%; animation: shimmer 1.6s linear infinite; border-radius: 0.75rem; }
+@media (prefers-reduced-motion: reduce) {
+  .anim-rise, .anim-pop, .anim-fade, .anim-breathe, .skeleton { animation: none; }
+  * { scroll-behavior: auto !important; }
+}
+
+* { scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.18) transparent; }
 .pt-safe { padding-top: env(safe-area-inset-top); }
 .pb-safe { padding-bottom: env(safe-area-inset-bottom); }
 

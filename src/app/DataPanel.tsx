@@ -60,7 +60,7 @@ export function DataPanel() {
   const stale = (!lastExportedAt || now - lastExportedAt > 30 * 86_400_000) && pending > 0
   return (
     <div id="data" className="mb-6">
-      <h2 className="mb-2 text-sm text-ink-dim">Data &amp; backup</h2>
+      <h2 className="eyebrow mb-2">Data &amp; backup</h2>
       <Glass className="flex flex-col gap-3 p-4">
         <div className="flex items-start gap-2 text-sm"><HardDrive size={18} className="mt-0.5 shrink-0 text-accent" />
           <div className="min-w-0 text-ink-dim">

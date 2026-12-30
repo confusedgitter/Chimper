@@ -10,7 +10,7 @@ export const GRID = {
 export interface VisibleWidget { key: string; moduleId: ModuleId; def: WidgetDef }
 
 export function visibleWidgets(s: AppSettings): VisibleWidget[] {
-  return MODULES.filter((m) => s.modules[m.id].enabled).flatMap((m) =>
+  return MODULES.filter((m) => m.ready && s.modules[m.id].enabled).flatMap((m) =>
     m.widgets.filter((w) => s.modules[m.id].widgets[w.id]).map((def) => ({ key: widgetKey(m.id, def.id), moduleId: m.id, def })),
   )
 }

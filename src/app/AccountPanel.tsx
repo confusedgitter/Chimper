@@ -30,7 +30,7 @@ export function AccountPanel() {
 
   return (
     <div id="account" className="mb-6">
-      <h2 className="mb-2 text-sm text-ink-dim">Account &amp; sync</h2>
+      <h2 className="eyebrow mb-2">Account &amp; sync</h2>
       <Glass className="p-4">
         {!configured ? (
           <p className="text-sm text-ink-dim">Cloud sync isn’t configured. Add <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code> to <code>.env.local</code> and restart. The app works fully offline meanwhile.</p>

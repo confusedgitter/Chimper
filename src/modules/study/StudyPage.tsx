@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
-import { Pause, Play, Square, Trash2, X } from 'lucide-react'
-import { Button, Field, Glass, PageHeader, fieldCls } from '../../design/ui'
+import { Timer, Pause, Play, Square, Trash2, X } from 'lucide-react'
+import { Button, EmptyState, Field, Glass, PageHeader, fieldCls } from '../../design/ui'
 import type { FocusKind } from '../../db/schema'
 import { discardFocus, finishFocus, pauseFocus, removeSession, resumeFocus, startFocus } from '../../db/productivityRepo'
 import { useActiveFocus, useSessions, useTasks } from '../../stores/live'
@@ -8,6 +8,7 @@ import { dateKey, fmtDuration, fmtDate, WEEKDAY_SHORT, parseKey } from '../../li
 import { elapsedMs, totalSec, weekTotals } from './logic'
 import { clock, useNow } from './useNow'
 import { isDoneOn, occursOn, topLevel } from '../planner/logic'
+import { askConfirm, notify } from '../../stores/feedback'
 
 const KINDS: FocusKind[] = ['study', 'work', 'personal']
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1)
@@ -34,7 +35,7 @@ export function FocusControls({ compact }: { compact?: boolean }) {
         <div className="flex flex-wrap justify-center gap-2">
           {running ? <Button onClick={() => void pauseFocus()}><Pause size={16} />Pause</Button> : <Button variant="primary" onClick={() => void resumeFocus()}><Play size={16} />Resume</Button>}
           <Button variant="primary" onClick={() => void finishFocus({ completeTask: !!linked && completeTask })}><Square size={16} />Finish</Button>
-          <Button aria-label="Discard session" onClick={() => { if (elapsedMs(active, Date.now()) < 60_000 || confirm('Discard this session without saving?')) void discardFocus() }}><X size={16} /></Button>
+          <Button aria-label="Discard session" onClick={async () => { if (elapsedMs(active, Date.now()) < 60_000 || await askConfirm('Discard this session?', { body: 'The time tracked so far will not be saved.', confirmLabel: 'Discard' })) { await discardFocus(); notify('Session discarded') } }}><X size={16} /></Button>
         </div>
         {linked && <label className="mt-3 inline-flex min-h-11 items-center gap-2 text-sm text-ink-dim md:min-h-0"><input type="checkbox" className="size-5 md:size-auto" checked={completeTask} onChange={(e) => setCompleteTask(e.target.checked)} /> Mark task done when finished</label>}
       </div>
@@ -82,7 +83,7 @@ export function StudyPage() {
       </div>
       <Glass className="mt-3 p-3">
         <h2 className="mb-1 px-1 text-sm text-ink-dim">Recent sessions</h2>
-        {recent.length === 0 && <p className="px-1 py-4 text-sm text-ink-faint">No sessions yet. Start one above.</p>}
+        {recent.length === 0 && <EmptyState icon={Timer} compact title="No sessions yet" hint="Start a focus session above and it will be logged here." />}
         <div className="divide-y divide-white/8">{recent.map((s) => (
           <div key={s.id} className="flex items-center gap-3 px-1 py-2.5 text-sm">
             <div className="min-w-0 flex-1"><div className="truncate">{s.subject || cap(s.kind)}</div>

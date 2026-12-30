@@ -1,13 +1,14 @@
 import { useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Archive, ArchiveRestore, Flame, Pencil, Plus, Target, Trash2 } from 'lucide-react'
-import { Button, Check, Field, Glass, PageHeader, Progress, Sheet, Tabs, fieldCls } from '../../design/ui'
+import { Button, Check, EmptyState, Field, Glass, PageHeader, Progress, Sheet, Tabs, fieldCls } from '../../design/ui'
 import type { GoalRecord, HabitRecord, Milestone } from '../../db/schema'
 import { addGoal, addHabit, archiveHabit, editGoal, editHabit, removeGoal, removeHabit, setHabitDone } from '../../db/productivityRepo'
 import { useGoals, useHabitEntries, useHabits } from '../../stores/live'
 import { useSettings } from '../../stores/settings'
 import { WEEKDAY_SHORT, dateKey, fmtDate } from '../../lib/dates'
 import { goalProgress, isScheduled, streaks, weekOverview } from './logic'
+import { askConfirm, notify } from '../../stores/feedback'
 
 const doneMap = (entries: { habitId: string; date: string }[]) => {
   const m = new Map<string, Set<string>>()
@@ -47,7 +48,7 @@ function HabitsView() {
         <div className="flex-1"><div className="text-sm text-ink-dim">habits done today</div><Progress value={dueToday.length ? doneToday / dueToday.length : 0} className="mt-2" /></div>
         <Button variant="primary" onClick={() => setEdit('new')}><Plus size={16} /><span className="hidden sm:inline">New habit</span></Button>
       </Glass>
-      {active.length === 0 && <Glass className="p-6 text-center text-ink-dim">No habits yet. Create one to start a streak.</Glass>}
+      {active.length === 0 && <Glass><EmptyState icon={Flame} title="No habits yet" hint="Pick something small you can do most days. Streaks build from there." action={<Button variant="primary" onClick={() => setEdit('new')}><Plus size={16} /> New habit</Button>} /></Glass>}
       <div className="space-y-3">
         {active.map((h) => <HabitCard key={h.id} h={h} dates={done.get(h.id) ?? new Set()} today={today} history={features.history} showStreaks={features.streaks} onEdit={() => setEdit(h)} />)}
       </div>
@@ -124,7 +125,7 @@ function HabitEditor({ habit, onClose }: { habit?: HabitRecord; onClose: () => v
         <div className="flex gap-2 pt-2">
           {habit && <>
             <Button type="button" onClick={async () => { await archiveHabit(habit.id, true); onClose() }}><Archive size={16} />Archive</Button>
-            <Button type="button" className="text-rose-300" onClick={async () => { if (confirm('Delete this habit and its history?')) { await removeHabit(habit.id); onClose() } }}><Trash2 size={16} /></Button>
+            <Button type="button" aria-label="Delete habit" className="text-rose-300" onClick={async () => { if (await askConfirm('Delete this habit?', { body: 'Its completion history is removed too.' })) { await removeHabit(habit.id); onClose(); notify('Habit deleted') } }}><Trash2 size={16} /></Button>
           </>}
           <Button type="submit" variant="primary" className="ml-auto" disabled={schedule === 'weekdays' && days.length === 0}>Save</Button>
         </div>
@@ -143,7 +144,7 @@ function GoalsView() {
   return (
     <>
       <div className="mb-3 flex justify-end"><Button variant="primary" onClick={() => setEdit('new')}><Plus size={16} />New goal</Button></div>
-      {open.length === 0 && <Glass className="p-6 text-center text-ink-dim">No active goals. Set one with a target or milestones.</Glass>}
+      {open.length === 0 && <Glass><EmptyState icon={Target} title="No active goals" hint="Set a goal with a target number or a few milestones and track it here." action={<Button variant="primary" onClick={() => setEdit('new')}><Plus size={16} /> New goal</Button>} /></Glass>}
       <div className="space-y-3">{open.map((g) => <GoalCard key={g.id} g={g} milestones={features.milestones} onEdit={() => setEdit(g)} />)}</div>
       {old.length > 0 && <div className="mt-4"><button className="text-sm text-ink-dim" onClick={() => setShowOld(!showOld)}>{showOld ? 'Hide' : 'Show'} completed & archived ({old.length})</button>
         {showOld && <div className="mt-2 space-y-2">{old.map((g) => <GoalCard key={g.id} g={g} milestones={false} onEdit={() => setEdit(g)} />)}</div>}</div>}
@@ -223,7 +224,7 @@ function GoalEditor({ goal, milestones: msOn, onClose }: { goal?: GoalRecord; mi
               ? <><Button type="button" onClick={async () => { await editGoal(goal.id, { status: 'completed' }); onClose() }}>Mark complete</Button>
                 <Button type="button" onClick={async () => { await editGoal(goal.id, { status: 'archived' }); onClose() }}><Archive size={16} />Archive</Button></>
               : <Button type="button" onClick={async () => { await editGoal(goal.id, { status: 'active' }); onClose() }}>Reopen</Button>}
-            <Button type="button" className="text-rose-300" aria-label="Delete goal" onClick={async () => { if (confirm('Delete this goal?')) { await removeGoal(goal.id); onClose() } }}><Trash2 size={16} /></Button>
+            <Button type="button" className="text-rose-300" aria-label="Delete goal" onClick={async () => { if (await askConfirm('Delete this goal?')) { await removeGoal(goal.id); onClose(); notify('Goal deleted') } }}><Trash2 size={16} /></Button>
           </>}
           <Button type="submit" variant="primary" className="ml-auto">Save</Button>
         </div>

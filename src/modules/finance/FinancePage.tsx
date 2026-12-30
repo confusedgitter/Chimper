@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { AlertTriangle, ChevronLeft, ChevronRight, Copy, PiggyBank, Plus, Trash2 } from 'lucide-react'
-import { Button, Field, Glass, PageHeader, Progress, Sheet, Tabs, fieldCls } from '../../design/ui'
+import { AlertTriangle, Gauge, Receipt, ChevronLeft, ChevronRight, Copy, PiggyBank, Plus, Trash2 } from 'lucide-react'
+import { Button, EmptyState, Field, Glass, PageHeader, Progress, Sheet, Tabs, fieldCls } from '../../design/ui'
 import type { FinanceBudgetRecord, FinanceSavingsContributionRecord, FinanceSavingsGoalRecord, FinanceTransactionRecord, FinanceType } from '../../db/schema'
 import { addSavingsGoal, addTransaction, contribute, copyBudgetsFromPreviousMonth, editSavingsGoal, removeContribution, editTransaction, removeBudget, removeSavingsGoal, removeTransaction, setBudget } from '../../db/financeRepo'
 import { useFinanceBudgets, useFinanceTransactions, useSavingsContributions, useSavingsGoals } from '../../stores/live'
@@ -10,6 +10,7 @@ import { dateKey, fmtDate } from '../../lib/dates'
 import { CATEGORIES, categoriesOf, categoryLabel } from './categories'
 import { NEAR_LIMIT_PERCENT, contributionsOf, openingOf, filterTransactions, goalProgress, monthBudgets, monthLabel, monthOf, monthTotals, shiftMonth, sortGoals, spentByCategory, type BudgetStatus, type TxFilter } from './logic'
 import { formatPaise, paiseToInput, parseRupees } from './money'
+import { askConfirm, notify } from '../../stores/feedback'
 
 type Tab = 'transactions' | 'budgets' | 'savings'
 const TAB_FEATURE: Record<Tab, string> = { transactions: 'expenses', budgets: 'budgets', savings: 'savings' }
@@ -79,7 +80,7 @@ function Transactions({ month }: { month: string }) {
         <Button variant="primary" aria-label="Add transaction" onClick={() => setEdit('new')}><Plus size={16} />Add</Button>
       </div>
       {list.length === 0 ? (
-        <Glass className="p-6 text-sm text-ink-faint">{filtered ? 'No transactions match these filters this month.' : `No transactions in ${monthLabel(month)}. Add your first income or expense.`}</Glass>
+        <Glass><EmptyState icon={Receipt} title={filtered ? 'Nothing matches these filters' : `No transactions in ${monthLabel(month)}`} hint={filtered ? 'Try a different category or type for this month.' : 'Add your first income or expense to see totals, budgets and trends.'} /></Glass>
       ) : (
         <Glass className="divide-y divide-white/8 px-4">
           {list.map((t) => (
@@ -125,7 +126,7 @@ function TransactionEditor({ tx, defaultDate, onClose }: { tx?: FinanceTransacti
         <Field label="Note (optional)"><input className={fieldCls} maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
         {error && <p role="alert" className="text-xs text-rose-300">{error}</p>}
         <div className="flex gap-2 pt-2">
-          {tx && <Button type="button" className="text-rose-300" onClick={async () => { if (confirm('Delete this transaction?')) { await removeTransaction(tx.id); onClose() } }}><Trash2 size={16} />Delete</Button>}
+          {tx && <Button type="button" className="text-rose-300" onClick={async () => { if (await askConfirm('Delete this transaction?')) { await removeTransaction(tx.id); onClose(); notify('Transaction deleted') } }}><Trash2 size={16} />Delete</Button>}
           <Button type="submit" variant="primary" className="ml-auto">Save</Button>
         </div>
       </form>
@@ -164,7 +165,7 @@ function Budgets({ month }: { month: string }) {
         <Button variant="primary" aria-label="Set budget" onClick={() => setEdit({})}><Plus size={16} />Set budget</Button>
       </div>
       {copyMsg && <p role="status" className="mb-2 text-right text-xs text-ink-dim">{copyMsg}</p>}
-      {empty ? <Glass className="p-6 text-sm text-ink-faint">No budget for {monthLabel(month)}. Set an overall monthly spending budget, then optionally add category budgets. Only expenses count towards spending.</Glass> : (
+      {empty ? <Glass><EmptyState icon={Gauge} title={`No budget for ${monthLabel(month)}`} hint="Set an overall monthly spending budget, then optionally add category budgets. Only expenses count towards spending." /></Glass> : (
         <Glass className="divide-y divide-white/8 px-4">
           {mb.overall && <BudgetRow s={mb.overall} label="Overall spending" onEdit={() => setEdit({})} />}
           {mb.categories.map((s) => <BudgetRow key={s.budget.id} s={s} label={categoryLabel(s.budget.categoryId)} onEdit={() => setEdit({ categoryId: s.budget.categoryId })} />)}
@@ -216,7 +217,7 @@ function Savings() {
   return (
     <>
       <div className="mb-3 flex justify-end"><Button variant="primary" aria-label="New savings goal" onClick={() => setEdit('new')}><Plus size={16} />New goal</Button></div>
-      {goals.length === 0 ? <Glass className="p-6 text-sm text-ink-faint">No savings goals yet. Create one with a target amount to track your progress.</Glass> : (
+      {goals.length === 0 ? <Glass><EmptyState icon={PiggyBank} title="No savings goals yet" hint="Create one with a target amount and add contributions as you save." /></Glass> : (
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
           {goals.map((g) => {
             const p = goalProgress(g, contribs, today)
@@ -272,7 +273,7 @@ function GoalEditor({ goal, onClose }: { goal?: FinanceSavingsGoalRecord; onClos
         <Field label="Target date (optional)"><input type="date" className={fieldCls} value={targetDate} onChange={(e) => setTargetDate(e.target.value)} /></Field>
         {error && <p role="alert" className="text-xs text-rose-300">{error}</p>}
         <div className="flex gap-2 pt-2">
-          {goal && <Button type="button" className="text-rose-300" onClick={async () => { if (confirm('Remove this savings goal?')) { await removeSavingsGoal(goal.id); onClose() } }}><Trash2 size={16} />Remove</Button>}
+          {goal && <Button type="button" className="text-rose-300" onClick={async () => { if (await askConfirm('Remove this savings goal?', { confirmLabel: 'Remove' })) { await removeSavingsGoal(goal.id); onClose(); notify('Savings goal removed') } }}><Trash2 size={16} />Remove</Button>}
           <Button type="submit" variant="primary" className="ml-auto">Save</Button>
         </div>
       </form>
@@ -304,7 +305,7 @@ function ContributionSheet({ goal, saved, contribs, onClose }: { goal: FinanceSa
             <li key={c.id} className="flex items-center gap-2 py-2 text-sm">
               <span className="flex-1">{fmtDate(c.date, today)}</span><span>{formatPaise(c.amountPaise)}</span>
               <button aria-label={`Delete contribution of ${formatPaise(c.amountPaise)} on ${c.date}`} className="grid size-11 place-items-center rounded-full bg-white/10 text-rose-300 md:size-8"
-                onClick={() => { if (confirm('Delete this contribution?')) void removeContribution(c.id) }}><Trash2 size={14} /></button>
+                onClick={async () => { if (await askConfirm('Delete this contribution?')) { await removeContribution(c.id); notify('Contribution deleted') } }}><Trash2 size={14} /></button>
             </li>
           ))}
         </ul>

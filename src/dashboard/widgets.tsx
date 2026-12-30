@@ -17,12 +17,17 @@ import { clock, useNow } from '../modules/study/useNow'
 
 const More = ({ to, children }: { to: string; children: ReactNode }) => (
   <div className="mt-auto pt-3">
-    <Link to={to} className="group flex min-h-11 w-full items-center justify-between gap-2 rounded-xl border border-white/15 bg-white/10 px-3 py-2.5 text-sm md:px-4 font-medium text-ink transition hover:border-accent/50 hover:bg-white/20 focus-visible:bg-white/20 active:scale-[0.98] active:bg-white/25">
-      {children}<ArrowRight size={16} className="shrink-0 text-accent transition group-hover:translate-x-0.5" aria-hidden />
+    <Link to={to} className="group flex min-h-11 w-full items-center justify-between gap-1.5 rounded-xl border border-white/15 bg-white/10 px-2.5 py-2.5 text-[13px] md:px-3 font-medium text-ink transition hover:border-accent/50 hover:bg-white/20 focus-visible:bg-white/20 active:scale-[0.98] active:bg-white/25">
+      <span className="min-w-0 truncate">{children}</span><ArrowRight size={16} className="shrink-0 text-accent transition group-hover:translate-x-0.5" aria-hidden />
     </Link>
   </div>
 )
-const Empty = ({ children }: { children: ReactNode }) => <p className="my-auto text-sm text-ink-faint">{children}</p>
+const Empty = ({ children, to, cta }: { children: ReactNode; to?: string; cta?: string }) => (
+  <div className="my-auto py-1 text-sm text-ink-faint">
+    <p>{children}</p>
+    {to && <Link to={to} className="mt-1.5 inline-flex min-h-11 items-center gap-1 text-accent hover:underline md:min-h-0">{cta ?? 'Get started'}<ArrowRight size={14} aria-hidden /></Link>}
+  </div>
+)
 
 export function TodayTasks() {
   const tasks = useTasks()
@@ -34,7 +39,7 @@ export function TodayTasks() {
       <div className="mb-1 text-xs text-ink-dim">{s.done}/{s.total} done today{list.some((t) => isOverdue(t, today)) && ' · some overdue'}</div>
       {s.total > 0 && <Progress value={s.done / s.total} className="mb-2" />}
       <div className="min-h-0 flex-1 overflow-y-auto md:space-y-1.5">
-        {list.length === 0 ? <Empty>{s.total ? 'All done for today 🎉' : 'Nothing planned today.'}</Empty> : list.map((t) => (
+        {list.length === 0 ? <Empty to={s.total ? undefined : '/m/planner'} cta="Plan your day">{s.total ? 'All done for today 🎉' : 'Nothing planned today.'}</Empty> : list.map((t) => (
           <div key={t.id} className="flex min-h-11 items-center gap-2.5 text-sm md:min-h-0">
             <Check done={false} onChange={() => void setTaskDone(t, true, today)} label={`Complete ${t.title}`} />
             <span className="min-w-0 flex-1 truncate">{t.title}</span>
@@ -50,7 +55,7 @@ export function Upcoming() {
   const today = dateKey()
   const list = sortTasks(topLevel(tasks).filter((t) => isUpcoming(t, today) && t.dueDate), 'time').slice(0, 6)
   return <>
-    <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto">{list.length === 0 ? <Empty>No upcoming deadlines.</Empty> : list.map((t) => (
+    <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto">{list.length === 0 ? <Empty>No upcoming deadlines. Set a due date on a task to see it here.</Empty> : list.map((t) => (
       <div key={t.id} className="flex justify-between gap-2 text-sm"><span className="truncate">{t.title}</span><span className="shrink-0 text-xs text-ink-dim">{fmtDate(t.dueDate!, today)}</span></div>))}</div>
     <More to="/m/planner">Open planner</More></>
 }
@@ -74,7 +79,7 @@ export function HabitsToday() {
   const today = dateKey()
   const list = habits.filter((h) => !h.archivedAt && isScheduled(h, today))
   return <>
-    <div className="min-h-0 flex-1 overflow-y-auto md:space-y-1.5">{list.length === 0 ? <Empty>No habits scheduled today.</Empty> : list.map((h) => {
+    <div className="min-h-0 flex-1 overflow-y-auto md:space-y-1.5">{list.length === 0 ? <Empty to="/m/habits" cta="Add a habit">No habits scheduled today.</Empty> : list.map((h) => {
       const dates = new Set(entries.filter((e) => e.habitId === h.id).map((e) => e.date))
       return <div key={h.id} className="flex min-h-11 items-center gap-2.5 text-sm md:min-h-0">
         <Check done={dates.has(today)} onChange={(v) => void setHabitDone(h.id, today, v)} label={`${h.title} today`} />
@@ -84,7 +89,7 @@ export function HabitsToday() {
 export function GoalsWidget() {
   const goals = useGoals().filter((g) => g.status === 'active').slice(0, 4)
   return <>
-    <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto">{goals.length === 0 ? <Empty>No active goals.</Empty> : goals.map((g) => (
+    <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto">{goals.length === 0 ? <Empty to="/m/habits?tab=goals" cta="Set a goal">No active goals.</Empty> : goals.map((g) => (
       <div key={g.id}><div className="mb-1 flex justify-between text-sm"><span className="truncate">{g.title}</span><span className="text-xs text-ink-dim">{Math.round(goalProgress(g) * 100)}%</span></div><Progress value={goalProgress(g)} /></div>))}</div>
     <More to="/m/habits?tab=goals">Open goals</More></>
 }
@@ -115,7 +120,7 @@ export function ActiveProjects() {
   const active = sortProjects(filterProjects(projects, 'active'))
   const list = active.slice(0, 4)
   return <>
-    <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto">{list.length === 0 ? <Empty>No active projects. Create one to get started.</Empty> : list.map((p) => {
+    <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto">{list.length === 0 ? <Empty to="/m/projects" cta="Create a project">No active projects yet.</Empty> : list.map((p) => {
       const ms = milestoneStats(milestones.filter((m) => m.projectId === p.id), today)
       const pr = projectProgress(ms, projectTaskStats(tasks, p.id))
       const d = projectDeadline(p, today)
@@ -134,7 +139,7 @@ export function NextMilestones() {
   const today = dateKey()
   const list = nextMilestones(projects, milestones, 5)
   return <>
-    <div className="min-h-0 flex-1 space-y-1 overflow-y-auto">{list.length === 0 ? <Empty>No open milestones.</Empty> : list.map(({ milestone: m, project: p }) => (
+    <div className="min-h-0 flex-1 space-y-1 overflow-y-auto">{list.length === 0 ? <Empty>No open milestones. Add milestones to a project to see what is next.</Empty> : list.map(({ milestone: m, project: p }) => (
       <Link key={m.id} to={`/m/projects?project=${p.id}`} className="block rounded-xl px-1 py-1 text-sm hover:bg-white/8 focus-visible:bg-white/8">
         <div className="flex justify-between gap-2"><span className="truncate">{m.title}</span>
           <span className={`shrink-0 text-xs ${isMilestoneOverdue(m, today) ? 'text-rose-300' : 'text-ink-dim'}`}>{m.targetDate ? fmtDate(m.targetDate, today) : 'no date'}</span></div>
@@ -148,7 +153,7 @@ export function SpendingWidget() {
   const t = monthTotals(txs, month)
   const top = Object.entries(spentByCategory(txs, month)).sort((a, b) => b[1] - a[1])[0]
   return <>
-    {t.count === 0 ? <Empty>No transactions in {monthLabel(month)} yet. Add your first one.</Empty> : <>
+    {t.count === 0 ? <Empty to="/m/finance" cta="Add a transaction">No transactions in {monthLabel(month)} yet.</Empty> : <>
       <div className="text-xs text-ink-dim">Spent in {monthLabel(month)}</div>
       <div className="text-3xl font-semibold">{formatPaise(t.expense, true)}</div>
       <div className="mt-2 space-y-0.5 text-sm text-ink-dim">
@@ -164,7 +169,7 @@ export function BudgetWidget() {
   const mb = monthBudgets(budgets, txs, month)
   const rows = [...(mb.overall ? [{ label: 'Overall', s: mb.overall }] : []), ...mb.categories.slice(0, mb.overall ? 2 : 3).map((s) => ({ label: categoryLabel(s.budget.categoryId), s }))]
   return <>
-    <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto">{rows.length === 0 ? <Empty>No budget set for {monthLabel(month)}. Set one to track your spending.</Empty> : rows.map(({ label, s }) => (
+    <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto">{rows.length === 0 ? <Empty to="/m/finance?tab=budgets" cta="Set a budget">No budget set for {monthLabel(month)}.</Empty> : rows.map(({ label, s }) => (
       <div key={s.budget.id}>
         <div className="mb-1 flex justify-between gap-2 text-sm"><span className="truncate">{label}</span><span className={`shrink-0 text-xs ${s.exceeded ? 'text-rose-300' : 'text-ink-dim'}`}>{s.exceeded ? `over by ${formatPaise(s.over, true)}` : `${formatPaise(s.remaining, true)} left`}</span></div>
         <Progress value={s.ratio} className={s.exceeded ? '[&>div]:from-rose-500 [&>div]:to-rose-400' : ''} />

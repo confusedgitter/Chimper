@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Archive, ArrowLeft, ArchiveRestore, CalendarDays, ListChecks, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react'
-import { Button, Check, Field, Glass, PageHeader, Progress, Sheet, Tabs, fieldCls } from '../../design/ui'
+import { FolderKanban, Archive, ArrowLeft, ArchiveRestore, CalendarDays, ListChecks, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react'
+import { Button, Check, EmptyState, Field, Glass, PageHeader, Progress, Sheet, Tabs, fieldCls } from '../../design/ui'
 import type { Priority, ProjectMilestoneRecord, ProjectRecord, ProjectStatus } from '../../db/schema'
 import { addMilestone, addProject, archiveProject, assignTaskProject, editMilestone, editProject, removeMilestone, restoreProject, setMilestoneDone } from '../../db/projectsRepo'
 import { useMilestones, useProjects, useTasks } from '../../stores/live'
@@ -42,7 +42,7 @@ function ProjectList({ onOpen }: { onOpen: (id: string) => void }) {
   const today = dateKey()
   const list = sortProjects(filterProjects(projects, view))
   const empty: Record<ProjectView, string> = {
-    active: 'No active projects. Create one to start tracking milestones and linking planner tasks.',
+    active: 'No active projects yet',
     all: 'No projects yet.', closed: 'No completed or archived projects.',
   }
   return (
@@ -51,7 +51,7 @@ function ProjectList({ onOpen }: { onOpen: (id: string) => void }) {
         actions={<Button variant="primary" aria-label="New project" onClick={() => setEdit(true)}><Plus size={16} /><span className="hidden sm:inline">New project</span></Button>} />
       <Tabs value={view} onChange={setView} options={[{ id: 'active', label: 'Active' }, { id: 'all', label: 'All' }, { id: 'closed', label: 'Completed & archived' }]} />
       <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-        {list.length === 0 && <Glass className="p-6 text-sm text-ink-faint md:col-span-2 xl:col-span-3">{empty[view]}</Glass>}
+        {list.length === 0 && <Glass className="md:col-span-2 xl:col-span-3"><EmptyState icon={FolderKanban} title={empty[view]} /></Glass>}
         {list.map((p) => {
           const ms = milestoneStats(milestones.filter((m) => m.projectId === p.id), today)
           const ts = projectTaskStats(tasks, p.id)

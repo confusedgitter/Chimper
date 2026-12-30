@@ -24,7 +24,7 @@ type Layouts = Record<Mode, LayoutItem[]>
 export const defaultModuleSettings = (id: ModuleId): ModuleSettings => {
   const m = MODULE_MAP[id]
   return {
-    enabled: true,
+    enabled: m.ready, // unfinished modules start off; a saved choice always wins (see normalise)
     navVisible: true,
     features: Object.fromEntries(m.features.map((f) => [f.id, f.defaultOn !== false])),
     widgets: Object.fromEntries(m.widgets.map((w) => [w.id, w.defaultOn !== false])),
@@ -54,8 +54,15 @@ function normalise(saved?: Partial<AppSettings>): AppSettings {
   return base
 }
 
+const WELCOMED_KEY = 'chimper:welcomed'
+const readFlag = (k: string) => { try { return localStorage.getItem(k) === '1' } catch { return true } }
+export const writeFlag = (k: string) => { try { localStorage.setItem(k, '1') } catch { /* private mode: the welcome simply shows again */ } }
+
 interface State {
   ready: boolean
+  /** True on a first launch (no saved settings, welcome not yet seen on this device). Device-local; never synced. */
+  showWelcome: boolean
+  finishWelcome: () => void
   settings: AppSettings
   layouts: Layouts
   hydrate: () => Promise<void>
@@ -76,13 +83,17 @@ export const useSettings = create<State>((set, get) => {
 
   return {
     ready: false,
+    showWelcome: false,
+    finishWelcome: () => { writeFlag(WELCOMED_KEY); set({ showWelcome: false }) },
     settings: defaultSettings(),
     layouts: { desktop: [], mobile: [] },
     hydrate: async () => {
       const [saved, desktop, mobile] = await Promise.all([
         loadSetting<AppSettings>('app'), loadSetting<LayoutItem[]>('layout:desktop'), loadSetting<LayoutItem[]>('layout:mobile'),
       ])
-      set({ settings: normalise(saved), layouts: { desktop: desktop ?? [], mobile: mobile ?? [] }, ready: true })
+      // Anyone who already has saved settings is not new; remember that so the welcome never appears for them.
+      if (saved) writeFlag(WELCOMED_KEY)
+      set({ settings: normalise(saved), layouts: { desktop: desktop ?? [], mobile: mobile ?? [] }, ready: true, showWelcome: !saved && !readFlag(WELCOMED_KEY) })
       void requestPersistentStorage()
     },
     setAccent: (accent) => update((s) => ({ ...s, accent })),

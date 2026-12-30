@@ -1,4 +1,5 @@
-import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode } from 'react'
+import { useEffect, useRef, type ButtonHTMLAttributes, type HTMLAttributes, type ReactNode } from 'react'
+import { X, type LucideIcon } from 'lucide-react'
 import { useScrollLock, useVisibleViewportBox } from '../lib/overlay'
 
 const cx = (...c: (string | false | undefined)[]) => c.filter(Boolean).join(' ')
@@ -25,7 +26,7 @@ export function Button({ variant = 'ghost', size = 'md', className, ...p }: Butt
     <button
       className={cx('inline-flex items-center justify-center gap-2 rounded-xl px-4 text-sm font-medium transition active:scale-95',
         size === 'sm' ? 'min-h-11 md:min-h-9' : 'min-h-11 md:min-h-10',
-        variant === 'primary' ? 'bg-gradient-to-r from-accent to-accent-2 text-[#1a0b1f] shadow-lg' : 'bg-white/10 text-ink hover:bg-white/15',
+        variant === 'primary' ? 'glow bg-gradient-to-r from-accent to-accent-2 font-semibold text-[#1a0b1f] hover:brightness-110' : 'border border-white/10 bg-white/8 text-ink hover:bg-white/14 disabled:opacity-50',
         className)}
       {...p}
     />
@@ -34,10 +35,10 @@ export function Button({ variant = 'ghost', size = 'md', className, ...p }: Butt
 
 export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: string; actions?: ReactNode }) {
   return (
-    <header className="mb-5 flex items-end justify-between gap-3">
+    <header className="mb-6 flex items-end justify-between gap-3">
       <div className="min-w-0">
-        <h1 className="truncate text-2xl font-semibold tracking-tight md:text-3xl">{title}</h1>
-        {subtitle && <p className="text-sm text-ink-dim">{subtitle}</p>}
+        <h1 className="font-display truncate text-[1.75rem] font-medium md:text-4xl">{title}</h1>
+        {subtitle && <p className="mt-0.5 text-sm text-ink-dim">{subtitle}</p>}
       </div>
       {actions && <div className="flex shrink-0 gap-2">{actions}</div>}
     </header>
@@ -51,19 +52,52 @@ export function Field({ label, children }: { label: string; children: ReactNode 
   return <label className="block text-xs text-ink-dim"><span className="mb-1 block">{label}</span>{children}</label>
 }
 
-/** Bottom sheet on phones, centred dialog on larger screens. Locks page scroll and stays above the on-screen keyboard. */
-export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+/** Open dialogs, topmost last, so Escape closes only the one on top. */
+const openSheets: symbol[] = []
+
+/** Bottom sheet on phones, centred dialog on larger screens. Locks page scroll, stays above the on-screen keyboard, closes on Escape. */
+export function Sheet({ title, onClose, children, z = 'z-50' }: { title: string; onClose: () => void; children: ReactNode; z?: string }) {
   useScrollLock()
   const box = useVisibleViewportBox()
+  const dialog = useRef<HTMLDivElement>(null)
+  const close = useRef(onClose)
+  useEffect(() => { close.current = onClose })
+  useEffect(() => {
+    const id = Symbol('sheet')
+    openSheets.push(id)
+    const opener = document.activeElement as HTMLElement | null
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && openSheets[openSheets.length - 1] === id) { e.stopPropagation(); close.current() } }
+    document.addEventListener('keydown', onKey)
+    // Move focus into the dialog unless a field inside already took it (autoFocus).
+    if (dialog.current && !dialog.current.contains(document.activeElement)) dialog.current.focus({ preventScroll: true })
+    return () => { document.removeEventListener('keydown', onKey); openSheets.splice(openSheets.indexOf(id), 1); if (opener?.isConnected) opener.focus({ preventScroll: true }) }
+  }, [])
   return (
-    <div style={box} className="fixed inset-0 z-50 flex items-end justify-center overscroll-contain bg-black/55 p-0 sm:items-center sm:p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
-      <div role="dialog" aria-modal="true" aria-label={title} className="glass pb-safe max-h-[92%] w-full overflow-y-auto overscroll-contain rounded-t-3xl bg-[#2a1230] p-5 sm:max-w-lg sm:rounded-3xl">
-        <div className="mb-4 flex items-center justify-between gap-3"><h2 className="min-w-0 text-lg font-semibold [overflow-wrap:anywhere]">{title}</h2>
-          <button aria-label="Close" onClick={onClose} className="grid size-11 shrink-0 place-items-center rounded-full bg-white/10 text-ink-dim md:size-9">✕</button></div>
+    <div style={box} className={cx('anim-fade fixed inset-0 flex items-end justify-center overscroll-contain bg-black/55 p-0 backdrop-blur-[2px] sm:items-center sm:p-4', z)} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
+      <div ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} className="glass anim-pop pb-safe max-h-[92%] w-full overflow-y-auto overscroll-contain rounded-t-3xl bg-[#2a1230] p-5 outline-none sm:max-w-lg sm:rounded-3xl">
+        <div className="mb-4 flex items-center justify-between gap-3"><h2 className="font-display min-w-0 text-xl [overflow-wrap:anywhere]">{title}</h2>
+          <button aria-label="Close" onClick={onClose} className="grid size-11 shrink-0 place-items-center rounded-full bg-white/10 text-ink-dim transition hover:bg-white/18 hover:text-ink md:size-9"><X size={16} aria-hidden /></button></div>
         {children}
       </div>
     </div>
   )
+}
+
+/** Friendly empty state: what this is, why it is empty, and the next step. */
+export function EmptyState({ icon: Icon, title, hint, action, compact }: { icon?: LucideIcon; title: string; hint?: string; action?: ReactNode; compact?: boolean }) {
+  return (
+    <div className={cx('flex flex-col items-center justify-center text-center', compact ? 'my-auto gap-1 py-2' : 'gap-2 px-4 py-10')}>
+      {Icon && <span className={cx('mb-1 grid place-items-center rounded-2xl bg-gradient-to-br from-accent/25 to-accent-2/20 text-accent', compact ? 'size-9' : 'size-14')}><Icon size={compact ? 18 : 26} aria-hidden /></span>}
+      <p className={cx('font-medium', compact ? 'text-sm' : 'text-base')}>{title}</p>
+      {hint && <p className={cx('max-w-xs text-ink-dim', compact ? 'text-xs' : 'text-sm')}>{hint}</p>}
+      {action && <div className="mt-2">{action}</div>}
+    </div>
+  )
+}
+
+/** Placeholder block while data loads. */
+export function Skeleton({ className }: { className?: string }) {
+  return <div aria-hidden className={cx('skeleton h-4', className)} />
 }
 
 export function Progress({ value, className }: { value: number; className?: string }) {
