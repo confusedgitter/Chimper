@@ -9,9 +9,10 @@ export const GRID = {
 
 export interface VisibleWidget { key: string; moduleId: ModuleId; def: WidgetDef }
 
+const requiredFeature: Record<string,string> = { 'fitness:water':'water', 'fitness:workout':'workouts', 'sleep:trend':'history', 'supplements:routine':'routines', 'journal:mood':'mood', 'journal:prompt':'entries', 'reading:goal':'goals', 'travel:packing':'packing' }
 export function visibleWidgets(s: AppSettings): VisibleWidget[] {
   return MODULES.filter((m) => m.ready && s.modules[m.id].enabled).flatMap((m) =>
-    m.widgets.filter((w) => s.modules[m.id].widgets[w.id]).map((def) => ({ key: widgetKey(m.id, def.id), moduleId: m.id, def })),
+    m.widgets.filter((w) => s.modules[m.id].widgets[w.id] && s.modules[m.id].features[requiredFeature[widgetKey(m.id,w.id)]] !== false).map((def) => ({ key: widgetKey(m.id, def.id), moduleId: m.id, def })),
   )
 }
 
