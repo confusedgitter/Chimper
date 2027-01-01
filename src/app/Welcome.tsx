@@ -23,7 +23,7 @@ export function Welcome() {
         <div key={step} className="anim-rise">
           {step === 0 && (
             <>
-              <img src="/favicon.svg" alt="" className="mb-6 size-16 rounded-2xl shadow-lg" />
+              <img src="/pwa-192.png" alt="" className="mb-6 size-16 rounded-2xl shadow-lg" />
               <h1 className="mb-4 text-4xl leading-tight md:text-5xl">Welcome to Chimper</h1>
               <p className="mb-6 text-ink-dim">One calm place for your tasks, habits, money, focus and projects. Everything below takes less than a minute, and you can change all of it later.</p>
               <ul className="space-y-3">
