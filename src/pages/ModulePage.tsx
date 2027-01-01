@@ -1,3 +1,4 @@
+import { LifePage } from '../modules/life/LifePage'
 import { Link, useParams } from 'react-router-dom'
 import { MODULE_MAP, type ModuleId } from '../modules/registry'
 import { useSettings } from '../stores/settings'
@@ -9,7 +10,7 @@ import { StudyPage } from '../modules/study/StudyPage'
 import { Hourglass, PowerOff, SearchX } from 'lucide-react'
 import { Button, EmptyState, Glass, PageHeader } from '../design/ui'
 
-const SCREENS: Partial<Record<ModuleId, () => React.JSX.Element>> = { planner: PlannerPage, habits: HabitsPage, study: StudyPage, projects: ProjectsPage, finance: FinancePage }
+const SCREENS: Partial<Record<ModuleId, () => React.JSX.Element>> = { fitness: () => <LifePage id='fitness' />, sleep: () => <LifePage id='sleep' />, supplements: () => <LifePage id='supplements' />, journal: () => <LifePage id='journal' />, reading: () => <LifePage id='reading' />, travel: () => <LifePage id='travel' />, planner: PlannerPage, habits: HabitsPage, study: StudyPage, projects: ProjectsPage, finance: FinancePage }
 
 export function ModulePage() {
   const { id } = useParams()

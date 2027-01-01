@@ -1,3 +1,4 @@
+import { validate, type Entry } from '../modules/life/model'
 import type { LocalExport } from './backup'
 
 /** Pure backup parsing + validation (no database access, no UI). Integrity only: a SHA-256 checksum detects corruption/truncation, NOT tampering. */
@@ -57,6 +58,7 @@ function checkRecord(table: string, raw: unknown): { rec?: BackupRecord; reason?
   if (!finite(raw.createdAt) || !finite(raw.updatedAt) || raw.createdAt < 0 || raw.updatedAt < 0) return { reason: 'missing or invalid timestamps' }
   if (!finite(raw.version)) return { reason: 'missing or invalid version' }
   if (raw.deletedAt !== undefined && raw.deletedAt !== null && !finite(raw.deletedAt)) return { reason: 'invalid deletedAt' }
+  if (table === 'life_entries' && !raw.deletedAt && validate(raw as unknown as Entry)) return { reason: 'invalid life entry' }
   const rec = migrate(table, { ...raw })
   if (rec.deletedAt === null) delete rec.deletedAt
   return { rec: rec as BackupRecord }

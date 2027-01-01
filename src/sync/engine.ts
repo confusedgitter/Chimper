@@ -9,7 +9,7 @@ import { AccountChangedError, classifyError, isRecordError, phaseFor, type Error
 import type { Remote, RemoteRow } from './remote'
 
 /** Dexie tables that sync. Add module tables here as they are created. */
-export const SYNCED_TABLES = ['settings', 'tasks', 'habits', 'habit_entries', 'goals', 'focus_sessions', 'projects', 'project_milestones', 'finance_transactions', 'finance_budgets', 'finance_savings_goals', 'finance_savings_contributions'] as const
+export const SYNCED_TABLES = ['settings', 'tasks', 'habits', 'habit_entries', 'goals', 'focus_sessions', 'projects', 'project_milestones', 'finance_transactions', 'finance_budgets', 'finance_savings_goals', 'finance_savings_contributions', 'life_entries'] as const
 
 export type SyncPhase = 'idle' | 'syncing' | 'offline' | 'error' | 'auth'
 export interface SyncResult { phase: SyncPhase; pushed: number; pulled: number; conflicts: number; error?: string; errorKind?: ErrorKind; changedTables: string[] }
