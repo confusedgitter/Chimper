@@ -1,3 +1,4 @@
+import type { Entry } from '../modules/life/model'
 import Dexie, { type EntityTable } from 'dexie'
 
 /** Fields every synced record carries. Added now so sync (batch 2) needs no data migration. */
@@ -126,6 +127,7 @@ class ChimperDB extends Dexie {
   syncQueue!: EntityTable<SyncOp, 'seq'>
   meta!: EntityTable<MetaRecord, 'key'>
   conflicts!: EntityTable<ConflictRecord, 'id'>
+  life_entries!: EntityTable<Entry & SyncFields, 'id'>
   tasks!: EntityTable<TaskRecord, 'id'>
   habits!: EntityTable<HabitRecord, 'id'>
   habit_entries!: EntityTable<HabitEntryRecord, 'id'>
@@ -188,6 +190,10 @@ class ChimperDB extends Dexie {
         await queue.where('[table+recordId]').equals(['finance_savings_goals', id]).delete()
         await queue.add({ table: 'finance_savings_goals', recordId: id, op: 'put', createdAt: now })
       }
+    })
+    // Older clients can advance past unknown tables. Replay once on upgrade.
+    this.version(7).stores({ life_entries: 'id, module, date, updatedAt, dirty' }).upgrade(async tx => {
+      await tx.table('meta').delete('cursor')
     })
   }
 }

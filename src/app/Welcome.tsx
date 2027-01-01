@@ -14,7 +14,6 @@ export function Welcome() {
   const [step, setStep] = useState(0)
   if (!show) return null
   const ready = MODULES.filter((m) => m.ready)
-  const soon = MODULES.filter((m) => !m.ready)
   const last = step === STEPS - 1
 
   return (
@@ -54,7 +53,6 @@ export function Welcome() {
                   </div>
                 ))}
               </div>
-              <p className="mt-4 text-xs text-ink-faint">Coming soon: {soon.map((m) => m.name).join(', ')}.</p>
             </>
           )}
           {step === 2 && (
